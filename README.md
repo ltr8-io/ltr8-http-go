@@ -68,8 +68,8 @@ ends in `+`.
 the name, `=` and the value, written as a token where it is a non-empty run of token characters and
 otherwise as a quoted string with `"` and `\` escaped by `\`. It holds no whitespace. RFC 9110
 section 5.6.6 makes names case-insensitive and lets a value that is a token be sent as a quoted
-string, and RFC 6838 section 4.3 makes the order of parameters mean nothing. None of them chooses a
-spelling, so the spelling is the library's. A text that is written reads again as an equal media
+string, and RFC 6838 section 4.3 makes the order of parameters mean nothing. Neither of them chooses
+a spelling, so the spelling is the library's. A text that is written reads again as an equal media
 type.
 
 Two media types are equal where their texts are, so `Equal` compares them, and the `String` of one
@@ -90,21 +90,31 @@ it in memory, which a test holds by reading the end of a text of 64 MiB.
 
 ### JSON and text
 
-A `MediaType` is a `encoding.TextMarshaler` and a `encoding.TextUnmarshaler`, so `encoding/json`
-writes one as a string and reads one from a string, as a field, an element of a slice and a value
-of a map. It is no key of a map, since it is not comparable: the `String` of one is.
+A `MediaType` is an `encoding.TextMarshaler`, and a `*MediaType` is an `encoding.TextUnmarshaler`,
+so `encoding/json` writes one as a string and reads one from a string, as a field, an element of a
+slice and a value of a map. It is no key of a map, since it is not comparable: the `String` of one
+is.
 
 - `MarshalText` gives the canonical text. It refuses the zero `MediaType`, which is no media type,
   and so a field that may hold none is `omitzero`, or a pointer.
-- `UnmarshalText` reads as `ParseMediaType` does, but to the greatest length, 8,192 octets, so that
-  whatever is written is read again. A refusal is the same `*MediaTypeSyntaxError` or
-  `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON `null` is no text, and
-  `encoding/json` leaves the field as it was without calling it. It keeps nothing of the octets it
-  is given.
-- A field that takes text from a stranger under a lower limit is a `string`, which a
-  `MediaTypeParser` then reads. `encoding/json` turns a lone surrogate, and an octet that is no
-  UTF-8, into U+FFFD before it gives the text to `UnmarshalText`, and no media type holds that
-  character, so the read refuses it: `"text/\ud800"` is refused as `SUBTYPE_CHARACTER` at 5.
+- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 octets. It
+  judges the length before it copies or reads any octet. A refusal is the same
+  `*MediaTypeSyntaxError` or `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON
+  `null` is no text, and `encoding/json` leaves the field as it was without calling it. It keeps
+  nothing of the octets it is given.
+- **A media type of more than 1,024 octets, which a parser with a raised `MaxLength` can read, is
+  written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
+  developer's explicit choice, and decoding a stranger's text makes none. A field that may hold one
+  is a `string`, which that parser reads. The same goes for a field that takes text from a stranger
+  under a lower limit.
+- `encoding/json` turns a lone surrogate, and an octet that is no UTF-8, into U+FFFD before it
+  gives the text to `UnmarshalText`, and no media type holds that character, so the read refuses
+  it: `"text/\ud800"` is refused as `SUBTYPE_CHARACTER` at 5.
+- `encoding/json/v2`, from Go 1.27, answers otherwise. `null` sets the field to the zero
+  `MediaType`. A lone surrogate or an octet that is no UTF-8 is refused by the package itself, with
+  a `*jsontext.SyntacticError`, and never reaches `UnmarshalText`. A refusal of the read comes
+  inside a `*json.SemanticError`, so it is found with `errors.AsType` or `errors.As`, and not with
+  a type assertion.
 
 ### What a media type is
 
@@ -335,8 +345,7 @@ stack, and not by comparing each name with every other. The table is of 128, 1,0
 by the length of the text, and no text fills it by more than a quarter. The hash is `hash/maphash`
 with a seed that the program makes when it starts, over the name with its ASCII capitals folded,
 and nothing is allocated by it. `hash/maphash` promises a hash that is uniform and of a seed that
-the process chooses, and no more: it is not a cryptographic hash. The package claims nothing
-beyond that, and builds no text of colliding names.
+the process chooses, and no more: it is not a cryptographic hash.
 
 What it costs where every name falls in one slot, which is the worst a table can do, was measured
 by fixing the slot in a copy of the package: a text of 214 parameters of 1,024 octets is read in
@@ -345,10 +354,10 @@ checked in 1.9 ms: a read costs 3.5 and 17 times what it did, and a check 14 and
 is time in the square of the number of parameters, and its bound is the length limit.
 
 A `MediaType` holds its canonical text, 56 octets of its own, and 32 octets for each parameter,
-and the string of each value that holds a `"` or a `\`, which is the value as it is read, in the
-size class that holds it. Go rounds a block up to its size class, so `text/html;charset=utf-8`
-holds a text of 24 octets and a slice of 32, besides the 56. The value of `a="\""` is a string of
-its own of one octet.
+and the string of each value that holds a `"` or a `\`. That string is in a block sized by the text
+between the quotes as it is written, and not by the value it reads to: 4,000 characters written as
+4,000 pairs hold 8,192 octets. Go rounds a block up to its size class, so
+`text/html;charset=utf-8` holds a text of 24 octets and a slice of 32, besides the 56.
 
 ## Requirements
 

@@ -12,5 +12,7 @@ same in every port.
   index. A `MediaTypeParser` holds a read to a length, 1,024 octets by default and 8,192 at most,
   and to whether parameters are allowed and to the types and suffixes that are. It answers whether
   a text is a media type or a `restricted-name` without allocating.
-  `MediaType` writes and reads as text, so `encoding/json` gives it as a string, to the greatest
-  length.
+  `MediaType` writes and reads as text, so `encoding/json` gives it as a string. Reading is to the
+  default length of 1,024 octets, as `ParseMediaType` is: a media type of more than 1,024 octets,
+  which a parser with a raised `MaxLength` reads, is written and refused when read as text, and its
+  field is a `string`.

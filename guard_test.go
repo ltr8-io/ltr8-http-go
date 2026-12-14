@@ -166,3 +166,26 @@ func TestAChangeUnderANameOfTheCallerChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// UnmarshalText judges the length first too: a text of 1,025 octets and one of 1 MiB, both on
+// memory that faults where it is read or copied, are refused as the length says.
+func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
+	debug.SetPanicOnFault(true)
+	t.Cleanup(func() { debug.SetPanicOnFault(false) })
+	for _, n := range []int{1025, 1 << 20} {
+		text := guardedText(t, n)
+		octets := unsafe.Slice(unsafe.StringData(text), len(text))
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("%d octets: the text was read: %v", n, r)
+				}
+			}()
+			var m httpfield.MediaType
+			err := m.UnmarshalText(octets)
+			if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
+				t.Errorf("%d octets: %v", n, err)
+			}
+		}()
+	}
+}

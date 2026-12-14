@@ -424,3 +424,36 @@ func TestEveryTierOfTheTable(t *testing.T) {
 		t.Errorf("%d texts were read, the most of %d parameters", checked, most)
 	}
 }
+
+// A name past 64 octets is hashed in pieces, and every piece is folded to lower case. A name that
+// is repeated in capitals, in whole or in its last octet or in the octet that begins the second
+// piece, is found for the repeat, at each length around the pieces, and a name that differs by a
+// letter is not.
+func TestALongNameThatRepeatsInCapitals(t *testing.T) {
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{63, 64, 65, 127, 128, 129, 130, 200, 1000} {
+		name := strings.Repeat("ab", n)[:n]
+		upper := strings.ToUpper(name)
+		mixed := name[:n-1] + strings.ToUpper(name[n-1:])
+		mixedAtPiece := name
+		if n > 64 {
+			mixedAtPiece = name[:64] + strings.ToUpper(name[64:65]) + name[65:]
+		}
+		for _, again := range []string{upper, mixed, mixedAtPiece} {
+			text := "a/b;" + name + "=1;" + again + "=2"
+			_, err := parser.Parse(text)
+			refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
+			if !ok || refusal.Reason != httpfield.MediaTypeReasonDuplicateParameter || refusal.Index != 4+n+3 || parser.Valid(text) {
+				t.Errorf("%d octets, %.10q: %v", n, again, err)
+			}
+			// Another name of the same length is no repeat.
+			other := "a/b;" + name + "=1;" + name[:n-1] + "c=2"
+			if _, err := parser.Parse(other); err != nil {
+				t.Errorf("%d octets: %v", n, err)
+			}
+		}
+	}
+}

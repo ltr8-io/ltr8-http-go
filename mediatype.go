@@ -87,10 +87,6 @@ func (m MediaType) Equal(other MediaType) bool { return m.text == other.text }
 // by a backslash. There is no whitespace. It is the value's own text, and writes nothing.
 func (m MediaType) String() string { return m.text }
 
-// widest reads a text to the greatest length that a parser admits, so that any media type that a
-// parser can read reads again from its text.
-var widest = MediaTypeParser{max: maxLengthBound}
-
 // MarshalText gives the canonical text, as [MediaType.String] does, so that encoding/json writes
 // a MediaType as a string. It refuses the zero MediaType, which is no media type, and a JSON field
 // that may hold none is `omitzero`.
@@ -101,17 +97,21 @@ func (m MediaType) MarshalText() ([]byte, error) {
 	return []byte(m.text), nil
 }
 
-// UnmarshalText reads text as [ParseMediaType] does, but to the greatest length that a parser
-// admits, 8,192 octets, so that whatever [MediaType.MarshalText] writes is read again. A refusal is
-// a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. m keeps
-// nothing of text.
+// UnmarshalText reads text exactly as [ParseMediaType] does, to the default length of 1,024 octets.
+// A refusal is a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was.
+// The length is judged before any octet is copied or read, and m keeps nothing of text.
 //
-// A field that takes text from a stranger under a lower limit is a string, which a
-// [MediaTypeParser] then reads. encoding/json turns a lone surrogate, and an octet that is no
-// UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that character, so the
-// read refuses it.
+// A media type of more than 1,024 octets, which a [MediaTypeParser] with a raised MaxLength reads,
+// is written by [MediaType.MarshalText] and refused by UnmarshalText: a length past the default is
+// a developer's explicit choice, and decoding a stranger's text makes none. A field that may hold
+// one is a string, which that parser reads. encoding/json turns a lone surrogate, and an octet that
+// is no UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that character,
+// so the read refuses it.
 func (m *MediaType) UnmarshalText(text []byte) error {
-	read, err := widest.Parse(string(text))
+	if len(text) > defaultMaxLength {
+		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength}
+	}
+	read, err := plain.Parse(string(text))
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package httpfield_test
 import (
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -58,11 +59,12 @@ func TestJSONOfAMapValue(t *testing.T) {
 
 func TestJSONOfTheZeroValue(t *testing.T) {
 	// A zero field with no omitzero is an error, and not a text that no read accepts.
-	if out, err := json.Marshal(document{}); err == nil {
-		t.Errorf("%s", out)
+	if out, err := json.Marshal(document{}); err == nil ||
+		err.Error() != "json: error calling MarshalText for type *httpfield.MediaType: httpfield: the zero MediaType is no media type" {
+		t.Errorf("%s, %v", out, err)
 	}
-	if _, err := (httpfield.MediaType{}).MarshalText(); err == nil {
-		t.Error("the zero MediaType is written")
+	if _, err := (httpfield.MediaType{}).MarshalText(); err == nil || err.Error() != "httpfield: the zero MediaType is no media type" {
+		t.Errorf("the zero MediaType is written: %v", err)
 	}
 	// With omitzero the zero field is left out, and a pointer that is nil is null.
 	a, _ := httpfield.ParseMediaType("a/b")
@@ -104,7 +106,7 @@ func TestUnmarshalTextRefusalsLeaveTheReceiver(t *testing.T) {
 		{"", true, httpfield.MediaTypeReasonNoSlash, -1},
 		{"a/b;c", true, httpfield.MediaTypeReasonParameterName, 5},
 		{"*/*", true, httpfield.MediaTypeReasonMediaRange, 0},
-		{"a/b" + strings.Repeat(";c=d", 1500), true, httpfield.MediaTypeReasonDuplicateParameter, 3 + 5},
+		{"a/b" + strings.Repeat(";c=d", 100), true, httpfield.MediaTypeReasonDuplicateParameter, 3 + 5},
 	} {
 		m := a
 		err := m.UnmarshalText([]byte(tc.text))
@@ -118,18 +120,18 @@ func TestUnmarshalTextRefusalsLeaveTheReceiver(t *testing.T) {
 	}
 }
 
-// The greatest text that a parser reads is written and read again by JSON, and so is the text
-// that is one octet more refused with the constraint.
-func TestUnmarshalTextTakesTheGreatestLength(t *testing.T) {
-	parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+// UnmarshalText reads to the default length, 1,024 octets, as ParseMediaType does. A media type
+// that a parser with a raised MaxLength reads is written, and refused when it is read as text: a
+// field that may hold one is a string, which that parser reads.
+func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 	text := "a/b"
-	for i := 0; len(text)+8 <= 8192; i++ {
-		text += ";" + string(rune('a'+i%26)) + string(rune('a'+i/26%26)) + string(rune('a'+i/676)) + "=v"
+	for len(text)+8 <= 1024 {
+		text += ";" + string(rune('a'+len(text)/26%26)) + string(rune('a'+len(text)%26)) + string(rune('a'+len(text)/676)) + "=v"
 	}
-	for len(text) < 8192 {
+	for len(text) < 1024 {
 		text += "v"
 	}
-	mt, err := parser.Parse(text)
+	mt, err := httpfield.ParseMediaType(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +143,67 @@ func TestUnmarshalTextTakesTheGreatestLength(t *testing.T) {
 	if err := json.Unmarshal(out, &back); err != nil || !back.Equal(mt) {
 		t.Errorf("%v", err)
 	}
-	var m httpfield.MediaType
-	err = m.UnmarshalText([]byte(text + "v"))
-	if refusal, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
+	for _, long := range []string{text + "v", text + ";x=y"} {
+		var m httpfield.MediaType
+		err = m.UnmarshalText([]byte(long))
+		if refusal, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
+			t.Errorf("%v", err)
+		}
+		if m.String() != "" {
+			t.Error("a refusal set the receiver")
+		}
+	}
+
+	// A media type of 2,000 octets is read by a parser that raises the limit, written, refused by
+	// UnmarshalText, and read again from a string field by the same parser.
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wide := "a/b;" + strings.Repeat("c", 1996)[:1994] + "=d"
+	if len(wide) != 2000 {
+		t.Fatal(len(wide))
+	}
+	big, err := parser.Parse(wide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = json.Marshal(big)
+	if err != nil || string(out) != `"`+wide+`"` {
+		t.Fatalf("%v", err)
+	}
+	var field httpfield.MediaType
+	err = json.Unmarshal(out, &field)
+	if _, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); !ok {
 		t.Errorf("%v", err)
 	}
-	if m.String() != "" {
-		t.Error("a refusal set the receiver")
+	var asString struct{ T string }
+	if err := json.Unmarshal([]byte(`{"T":`+string(out)+`}`), &asString); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := parser.Parse(asString.T); err != nil || !again.Equal(big) {
+		t.Errorf("%v", err)
+	}
+}
+
+// The length is judged before the octets are copied or read: a text of 64 MiB is refused with the
+// bytes of an error, and never the bytes of a copy.
+func TestUnmarshalTextJudgesTheLengthBeforeItCopies(t *testing.T) {
+	text := make([]byte, 64<<20)
+	copy(text, "a/b")
+	var m httpfield.MediaType
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const calls = 20
+	for range calls {
+		err := m.UnmarshalText(text)
+		if refusal, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
+			t.Fatalf("%v", err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > calls*1024 {
+		t.Errorf("%d bytes were allocated for %d refusals of a text of %d", got, calls, len(text))
 	}
 }
 

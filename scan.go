@@ -302,9 +302,9 @@ func judge(text string) (shape, MediaTypeReason, int) {
 }
 
 // The three are not inlined, and TestTheTablesAreNotInlined holds it. Inlined into judge, they
-// give every read a frame of 18,744 octets, whatever the text's length. The compiler would inline
-// judge128 at a cost of 81 where its limit is 80, so a small change to scan could turn it on
-// without a word.
+// give every read a frame of 18,744 octets, whatever the text's length. The compiler does not
+// inline judge128 now, by one unit of cost, 81 where its limit is 80, so a small change to scan
+// could turn it on without a word.
 //
 //go:noinline
 func judge128(text string) (shape, MediaTypeReason, int) {
