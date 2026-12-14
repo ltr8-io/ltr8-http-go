@@ -59,8 +59,12 @@ func TestJSONOfAMapValue(t *testing.T) {
 
 func TestJSONOfTheZeroValue(t *testing.T) {
 	// A zero field with no omitzero is an error, and not a text that no read accepts.
-	if out, err := json.Marshal(document{}); err == nil ||
-		err.Error() != "json: error calling MarshalText for type *httpfield.MediaType: httpfield: the zero MediaType is no media type" {
+	// encoding/json words its own part of the message by its version: Go 1.26 names the type, and
+	// Go 1.27 the pointer to it. The rest is compared whole.
+	out, err := json.Marshal(document{})
+	const rest = ": httpfield: the zero MediaType is no media type"
+	if err == nil || (err.Error() != "json: error calling MarshalText for type httpfield.MediaType"+rest &&
+		err.Error() != "json: error calling MarshalText for type *httpfield.MediaType"+rest) {
 		t.Errorf("%s, %v", out, err)
 	}
 	if _, err := (httpfield.MediaType{}).MarshalText(); err == nil || err.Error() != "httpfield: the zero MediaType is no media type" {
@@ -68,7 +72,7 @@ func TestJSONOfTheZeroValue(t *testing.T) {
 	}
 	// With omitzero the zero field is left out, and a pointer that is nil is null.
 	a, _ := httpfield.ParseMediaType("a/b")
-	out, err := json.Marshal(struct {
+	out, err = json.Marshal(struct {
 		Z httpfield.MediaType  `json:"z,omitzero"`
 		P *httpfield.MediaType `json:"p"`
 		Q *httpfield.MediaType `json:"q"`
