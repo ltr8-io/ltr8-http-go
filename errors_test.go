@@ -1,0 +1,168 @@
+package httpfield_test
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	httpfield "github.com/ltr8-io/ltr8-http-go"
+)
+
+// Each reason has a text that is refused for it, and its message is compared whole. The text is
+// read alone and as part of a larger one, which starts with a character beyond ASCII: the index is
+// then counted from the start of the slice, and a message quotes none of the text.
+func TestMessages(t *testing.T) {
+	const secret = "SECRETSECRET"
+	for _, tc := range []struct {
+		reason  httpfield.MediaTypeReason
+		text    string
+		index   int
+		message string
+	}{
+		{httpfield.MediaTypeReasonNoSlash, secret, -1, `httpfield: not a media type: the text holds no "/"`},
+		{httpfield.MediaTypeReasonMediaRange, "*/" + secret, 0, `httpfield: not a media type: the type or the subtype is "*", at byte 0`},
+		{httpfield.MediaTypeReasonMediaRange, secret + "/*", 13, `httpfield: not a media type: the type or the subtype is "*", at byte 13`},
+		{httpfield.MediaTypeReasonTypeLength, "/" + secret, 0, "httpfield: not a media type: the type is empty or longer than 127 characters, at byte 0"},
+		{httpfield.MediaTypeReasonTypeCharacter, secret + "\u00e9/b", 12, "httpfield: not a media type: a character that a type may not hold, at byte 12"},
+		{httpfield.MediaTypeReasonSubtypeLength, secret + "/;a=b", 13, "httpfield: not a media type: the subtype is empty or longer than 127 characters, at byte 13"},
+		{httpfield.MediaTypeReasonSubtypeCharacter, secret + "/\u00e9", 13, "httpfield: not a media type: a character that a subtype may not hold, at byte 13"},
+		{httpfield.MediaTypeReasonTrailingWhitespace, secret + "/b \t", 14, `httpfield: not a media type: spaces or tabs end the text after no ";", at byte 14`},
+		{httpfield.MediaTypeReasonSeparator, secret + "/b;a=c\"", 18, `httpfield: not a media type: a character other than ";" where a ";" or the end belongs, at byte 18`},
+		{httpfield.MediaTypeReasonParameterName, secret + "/b;\u00e9=", 15, `httpfield: not a media type: a parameter that is not a name followed by "=", at byte 15`},
+		{httpfield.MediaTypeReasonUnclosedQuote, secret + "/b;a=\"x", 17, "httpfield: not a media type: a quoted value with no closing quote, at byte 17"},
+		{httpfield.MediaTypeReasonQuotedPair, secret + "/b;a=\"\\\x01\"", 18, `httpfield: not a media type: a "\" that no tab, space or visible ASCII character follows, at byte 18`},
+		{httpfield.MediaTypeReasonQuotedCharacter, secret + "/b;a=\"\u00e9\"", 18, "httpfield: not a media type: a character that a quoted value may not hold, at byte 18"},
+		{httpfield.MediaTypeReasonNoValue, secret + "/b;a=;", 17, `httpfield: not a media type: a "=" followed by neither a quoted value nor a token character, at byte 17`},
+		{httpfield.MediaTypeReasonDuplicateParameter, secret + "/b;a=1;A=2", 19, "httpfield: not a media type: a parameter named as an earlier one is, at byte 19"},
+	} {
+		// The text is the larger one's part, so that the bytes before it count nothing. The secret
+		// stands in each text but the one that is refused for the type or the "/".
+		for _, larger := range []string{"", "\u00e9/\u00e9;a=b;"} {
+			whole := larger + tc.text
+			_, err := httpfield.ParseMediaType(whole[len(larger):])
+			refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
+			if !ok || refusal.Reason != tc.reason || refusal.Index != tc.index {
+				t.Errorf("%q: %v, want %s at %d", tc.text, err, tc.reason, tc.index)
+				continue
+			}
+			if refusal.Error() != tc.message {
+				t.Errorf("the message of %s:\n got %q\nwant %q", tc.reason, refusal.Error(), tc.message)
+			}
+			if strings.Contains(refusal.Error(), secret) || strings.Contains(refusal.Error(), "SECRET") {
+				t.Errorf("the message of %s quotes the text", tc.reason)
+			}
+		}
+	}
+	// Every reason is asked.
+	if len(mediaTypeReasons) != 14 {
+		t.Fatal(len(mediaTypeReasons))
+	}
+}
+
+func TestConstraintMessages(t *testing.T) {
+	two, one, no := new(2), new(8), new(false)
+	for _, tc := range []struct {
+		options httpfield.MediaTypeParserOptions
+		text    string
+		want    httpfield.MediaTypeConstraint
+		message string
+	}{
+		{httpfield.MediaTypeParserOptions{MinLength: one}, "a/b", httpfield.MediaTypeConstraintMinLength,
+			"httpfield: the text is shorter than MinLength"},
+		{httpfield.MediaTypeParserOptions{MaxLength: two}, "a/b", httpfield.MediaTypeConstraintMaxLength,
+			"httpfield: the text is longer than MaxLength"},
+		{httpfield.MediaTypeParserOptions{AllowParameters: no}, "a/b;c=d", httpfield.MediaTypeConstraintAllowParameters,
+			"httpfield: the media type holds a parameter, and AllowParameters is false"},
+		{httpfield.MediaTypeParserOptions{Types: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintTypes,
+			"httpfield: the type of the media type is none of Types"},
+		{httpfield.MediaTypeParserOptions{Suffixes: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintSuffixes,
+			"httpfield: the subtype of the media type is none of Suffixes, and has none of them as its suffix"},
+	} {
+		parser, err := httpfield.NewMediaTypeParser(tc.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = parser.Parse(tc.text)
+		refusal, ok := err.(*httpfield.MediaTypeConstraintError)
+		if !ok || refusal.Constraint != tc.want || refusal.Error() != tc.message {
+			t.Errorf("%s: %v", tc.want, err)
+		}
+	}
+}
+
+// No error holds the text, the value or a pointer or slice into either: each field of an error is a
+// string type or an int, which a printed error shows. The refusal by an option holds no media
+// type.
+func TestErrorsHoldNoText(t *testing.T) {
+	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaTypeSyntaxError](),
+		reflect.TypeFor[httpfield.MediaTypeConstraintError]()} {
+		for field := range typ.Fields() {
+			switch field.Type.Kind() {
+			case reflect.Int:
+			case reflect.String:
+				if field.Type != reflect.TypeFor[httpfield.MediaTypeReason]() &&
+					field.Type != reflect.TypeFor[httpfield.MediaTypeConstraint]() {
+					t.Errorf("%s.%s is a string that no reason or constraint names", typ.Name(), field.Name)
+				}
+			default:
+				t.Errorf("%s.%s is a %s", typ.Name(), field.Name, field.Type)
+			}
+		}
+	}
+	// Printed whole, the refusal by an option shows the option and nothing of the media type.
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = parser.Parse("text/SECRET;q=SECRET")
+	if got := fmtAll(err); strings.Contains(got, "SECRET") || !strings.Contains(got, "Types") {
+		t.Errorf("the refusal printed: %s", got)
+	}
+}
+
+// A refusal is the pointer of its type, and never wrapped in another.
+func TestErrorsAreFoundByType(t *testing.T) {
+	_, err := httpfield.ParseMediaType("abc")
+	var syntax *httpfield.MediaTypeSyntaxError
+	if !errors.As(err, &syntax) || err != error(syntax) || errors.Unwrap(err) != nil {
+		t.Errorf("a syntax refusal is %T", err)
+	}
+	_, err = httpfield.ParseMediaType(strings.Repeat("a", 1025))
+	var constraint *httpfield.MediaTypeConstraintError
+	if !errors.As(err, &constraint) || err != error(constraint) || errors.Unwrap(err) != nil {
+		t.Errorf("a constraint refusal is %T", err)
+	}
+}
+
+// The reasons and the constraints are named as the suite names them: a reason's text, and an
+// option's name in the field of the options.
+func TestTheNamesAreTheSuites(t *testing.T) {
+	got := []string{
+		string(httpfield.MediaTypeReasonNoSlash), string(httpfield.MediaTypeReasonMediaRange),
+		string(httpfield.MediaTypeReasonTypeLength), string(httpfield.MediaTypeReasonTypeCharacter),
+		string(httpfield.MediaTypeReasonSubtypeLength), string(httpfield.MediaTypeReasonSubtypeCharacter),
+		string(httpfield.MediaTypeReasonTrailingWhitespace), string(httpfield.MediaTypeReasonSeparator),
+		string(httpfield.MediaTypeReasonParameterName), string(httpfield.MediaTypeReasonUnclosedQuote),
+		string(httpfield.MediaTypeReasonQuotedPair), string(httpfield.MediaTypeReasonQuotedCharacter),
+		string(httpfield.MediaTypeReasonNoValue), string(httpfield.MediaTypeReasonDuplicateParameter),
+	}
+	if !reflect.DeepEqual(got, mediaTypeReasons) {
+		t.Errorf("the reasons:\n got %q\nwant %q", got, mediaTypeReasons)
+	}
+	fields := map[string]bool{}
+	for field := range reflect.TypeFor[httpfield.MediaTypeParserOptions]().Fields() {
+		fields[field.Name] = true
+	}
+	for _, c := range []httpfield.MediaTypeConstraint{httpfield.MediaTypeConstraintMinLength,
+		httpfield.MediaTypeConstraintMaxLength, httpfield.MediaTypeConstraintAllowParameters,
+		httpfield.MediaTypeConstraintTypes, httpfield.MediaTypeConstraintSuffixes} {
+		if !fields[string(c)] {
+			t.Errorf("the constraint %q names no option", c)
+		}
+		delete(fields, string(c))
+	}
+	if len(fields) != 0 {
+		t.Errorf("options that no constraint names: %v", fields)
+	}
+}

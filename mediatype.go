@@ -1,0 +1,232 @@
+package httpfield
+
+import (
+	"iter"
+	"slices"
+	"strings"
+)
+
+// A param is one parameter of a media type. Its name and its value are parts of the media type's
+// canonical text where they can be, and a value that holds a quote or a backslash is a string of
+// its own, which no text but this value holds.
+type param struct{ name, value string }
+
+// A MediaType is a media type as RFC 9110 section 8.3.1 and RFC 6838 write it: a type, a subtype
+// and parameters, read from a text by [ParseMediaType] or a [MediaTypeParser] and by nothing else.
+// A value never changes, and holds nothing of the text it was read from: it is made again, so a
+// value read from part of a larger text keeps no part of that text in memory.
+//
+// The type, the subtype and the names of the parameters are in lower case, and so is the value of
+// charset (RFC 9110 section 8.3.2 makes its values case-insensitive). The parameters stand in
+// ascending order of their names. Two media types are equal where they have the same type,
+// subtype, and parameters, so [MediaType.Equal] is the comparison and [MediaType.String], the
+// canonical text, is a key of a map. == does not compile, since a MediaType holds a slice.
+//
+// The zero MediaType is no media type, since no read gives one: its type, subtype and canonical
+// text are empty, and it has no parameter. It is the value beside an error.
+type MediaType struct {
+	text          string
+	slash, subEnd int
+	params        []param
+}
+
+// Type is the type, in lower case: "text" of "text/html".
+func (m MediaType) Type() string { return m.text[:m.slash] }
+
+// Subtype is the subtype, in lower case: "ld+json" of "application/ld+json".
+func (m MediaType) Subtype() string {
+	if m.text == "" {
+		return ""
+	}
+	return m.text[m.slash+1 : m.subEnd]
+}
+
+// Suffix is the structured syntax suffix of RFC 6839: the text after the last "+" of the subtype,
+// which is empty where the subtype ends in "+". It answers false where the subtype holds no "+".
+func (m MediaType) Suffix() (string, bool) {
+	sub := m.Subtype()
+	i := strings.LastIndexByte(sub, '+')
+	if i < 0 {
+		return "", false
+	}
+	return sub[i+1:], true
+}
+
+// Parameters yields each parameter's name, in lower case, and its value, with each quoted pair read
+// to the character it escapes, in ascending order of the names. No name comes twice.
+func (m MediaType) Parameters() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for _, p := range m.params {
+			if !yield(p.name, p.value) {
+				return
+			}
+		}
+	}
+}
+
+// Parameter is the value of the parameter that name names, in any ASCII case, and whether there is
+// one. A name that is no token, or is beyond ASCII, names none.
+func (m MediaType) Parameter(name string) (string, bool) {
+	i, found := slices.BinarySearchFunc(m.params, name, func(p param, name string) int {
+		return compareFolded(p.name, name)
+	})
+	if !found {
+		return "", false
+	}
+	return m.params[i].value, true
+}
+
+// Equal reports whether m and other are the same media type: the same type, subtype and
+// parameters, whatever the spelling of the texts they were read from.
+func (m MediaType) Equal(other MediaType) bool { return m.text == other.text }
+
+// String is the canonical text: the type, "/", the subtype, and for each parameter in ascending
+// order of its name ";", the name, "=" and the value, written as a token where it is a non-empty
+// run of token characters and otherwise as a quoted string whose quote and backslash are escaped
+// by a backslash. There is no whitespace. It is the value's own text, and writes nothing.
+func (m MediaType) String() string { return m.text }
+
+// compareFolded orders two strings by their bytes with the ASCII capitals taken as lower case.
+func compareFolded(a, b string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if x, y := fold(a[i]), fold(b[i]); x != y {
+			return int(x) - int(y)
+		}
+	}
+	return len(a) - len(b)
+}
+
+func writeFolded(b *strings.Builder, s string) {
+	for i := 0; i < len(s); i++ {
+		b.WriteByte(fold(s[i]))
+	}
+}
+
+func hasUpper(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if 'A' <= s[i] && s[i] <= 'Z' {
+			return true
+		}
+	}
+	return false
+}
+
+// unquote reads the content of a quoted string that scan has passed, each quoted pair to the
+// character it escapes. Where the content holds no backslash it is the content.
+func unquote(inner string) string {
+	if strings.IndexByte(inner, '\\') < 0 {
+		return inner
+	}
+	var b strings.Builder
+	b.Grow(len(inner))
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '\\' {
+			i++
+		}
+		b.WriteByte(inner[i])
+	}
+	return b.String()
+}
+
+// isToken reports whether s is a non-empty run of token characters.
+func isToken(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if class[s[i]]&cToken == 0 {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// build makes the value of a text that scan has passed, whose shape it is given. It allocates the
+// canonical text once, the slice of parameters once where there is one, and a string of its own for
+// each value that holds a quote or a backslash.
+func build(text string, sh shape) MediaType {
+	var b strings.Builder
+	b.Grow(sh.canonical)
+	writeFolded(&b, text[:sh.slash])
+	b.WriteByte('/')
+	writeFolded(&b, text[sh.slash+1:sh.subEnd])
+	m := MediaType{slash: sh.slash, subEnd: sh.subEnd}
+	if sh.parameters == 0 {
+		m.text = b.String()
+		return m
+	}
+
+	// The parameters again, now that they are known to be well formed: each name, and each value as
+	// written, quotes and all.
+	params := make([]param, 0, sh.parameters)
+	for p := sh.subEnd; ; {
+		for p < len(text) && (isOWS(text[p]) || text[p] == ';') {
+			p++
+		}
+		if p == len(text) {
+			break
+		}
+		start := p
+		for class[text[p]]&cToken != 0 {
+			p++
+		}
+		name := text[start:p]
+		p++ // The "=".
+		vstart := p
+		if text[p] == '"' {
+			p++
+			for text[p] != '"' {
+				if text[p] == '\\' {
+					p++
+				}
+				p++
+			}
+			p++
+		} else {
+			for p < len(text) && class[text[p]]&cToken != 0 {
+				p++
+			}
+		}
+		params = append(params, param{name, text[vstart:p]})
+	}
+	slices.SortFunc(params, func(a, b param) int { return compareFolded(a.name, b.name) })
+
+	for i := range params {
+		name, raw := params[i].name, params[i].value
+		value := raw
+		if raw[0] == '"' {
+			value = unquote(raw[1 : len(raw)-1])
+		}
+		if len(name) == len("charset") && compareFolded(name, "charset") == 0 && hasUpper(value) {
+			value = strings.ToLower(value) // ASCII alone: a value holds no byte beyond ASCII.
+		}
+		b.WriteByte(';')
+		nameAt := b.Len()
+		writeFolded(&b, name)
+		b.WriteByte('=')
+		valueAt := b.Len()
+		quoted := !isToken(value)
+		if quoted {
+			b.WriteByte('"')
+			valueAt++
+			for j := 0; j < len(value); j++ {
+				if value[j] == '"' || value[j] == '\\' {
+					b.WriteByte('\\')
+				}
+				b.WriteByte(value[j])
+			}
+			b.WriteByte('"')
+		} else {
+			b.WriteString(value)
+		}
+		// Each is a view of the bytes written so far, which the buffer, made of the length it
+		// needs, never moves or changes.
+		written := b.String()
+		params[i].name = written[nameAt : nameAt+len(name)]
+		if !strings.ContainsAny(value, `"\`) {
+			params[i].value = written[valueAt : valueAt+len(value)]
+		} else {
+			params[i].value = value
+		}
+	}
+	m.text = b.String()
+	m.params = params
+	return m
+}

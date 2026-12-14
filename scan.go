@@ -1,0 +1,296 @@
+package httpfield
+
+import "math/rand/v2"
+
+// The classes of a byte, each a bit. They are built from the RFCs' lists of characters, and
+// TestEveryByteIsClassifiedAsTheRFCsSay holds each row.
+const (
+	// cToken: a tchar of RFC 9110 section 5.6.2.
+	cToken = 1 << iota
+	// cNameFirst: the first character of a restricted-name, RFC 6838 section 4.2: a letter or a
+	// digit.
+	cNameFirst
+	// cNameRest: any other character of a restricted-name.
+	cNameRest
+	// cQdtext: a character a quoted string holds as itself, RFC 9110 section 5.6.4's qdtext
+	// without obs-text.
+	cQdtext
+	// cPair: a character that "\" may escape: a tab, a space or a visible ASCII character.
+	cPair
+)
+
+var class = func() (c [256]uint8) {
+	for b := range 256 {
+		switch {
+		case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9':
+			c[b] |= cToken | cNameFirst | cNameRest
+		}
+	}
+	for _, b := range []byte("!#$%&'*+-.^_`|~") {
+		c[b] |= cToken
+	}
+	for _, b := range []byte("!#$&-^_.+") {
+		c[b] |= cNameRest
+	}
+	for b := range 256 {
+		switch {
+		case b == '\t', b == ' ', b == 0x21, 0x23 <= b && b <= 0x5b, 0x5d <= b && b <= 0x7e:
+			c[b] |= cQdtext
+		}
+		if b == '\t' || 0x20 <= b && b <= 0x7e {
+			c[b] |= cPair
+		}
+	}
+	return c
+}()
+
+const (
+	// maxName is the characters that a restricted-name holds, RFC 6838 section 4.2.
+	maxName = 127
+	// scanLimit is the longest text that a scan reads: the greatest MaxLength. The table of names
+	// holds an offset in 16 bits.
+	scanLimit = 8192
+)
+
+// hashSeed starts the hash of a name, and is chosen when the program starts, so that no text can be
+// made whose names all fall in one place of the table: such a text takes time in the square of its
+// parameters, and a seed that a caller can know is one that it can be made for.
+var hashSeed = rand.Uint32()
+
+func fold(b byte) byte {
+	if 'A' <= b && b <= 'Z' {
+		return b | 0x20
+	}
+	return b
+}
+
+// equalName reports whether the names that begin at a and at b of text are the same without ASCII
+// case. Each is a run of token characters that "=" ends.
+func equalName(text string, a, b int) bool {
+	for i := 0; ; i++ {
+		x, y := fold(text[a+i]), fold(text[b+i])
+		if x != y {
+			return false
+		}
+		if x == '=' {
+			return true
+		}
+	}
+}
+
+// A shape is what a scan of a text that is a media type finds: where its parts stand, and what
+// building the value needs to know, so that it allocates what it holds and no more.
+type shape struct {
+	slash, subEnd int
+	// parameters is the number of parameters, empty ones not counted.
+	parameters int
+	// canonical is the length of the canonical text, which is never more than the text's.
+	canonical int
+}
+
+// scanName judges the type or the subtype that stands in text[from:to], from its length and then
+// its characters. It answers a reason and an index, or no reason.
+func scanName(text string, from, to int, length, character MediaTypeReason) (MediaTypeReason, int) {
+	if from == to {
+		return length, from
+	}
+	// A name of at most 127 octets has at most 127 characters, so only a longer one is counted. An
+	// octet from 0x80 to 0xBF begins no character, whether or not the text is UTF-8.
+	if to-from > maxName {
+		n := 0
+		for i := from; i < to; i++ {
+			if text[i]&0xc0 != 0x80 {
+				n++
+				if n > maxName {
+					return length, from
+				}
+			}
+		}
+	}
+	if class[text[from]]&cNameFirst == 0 {
+		return character, from
+	}
+	for i := from + 1; i < to; i++ {
+		if class[text[i]]&cNameRest == 0 {
+			return character, i
+		}
+	}
+	return "", 0
+}
+
+func isOWS(b byte) bool { return b == ' ' || b == '\t' }
+
+// scan judges the syntax of a text that its length has passed, by the order of the contract's
+// section The reasons, and answers a reason and an index where it is refused. It allocates
+// nothing. The table finds a name that repeats an earlier one, in one step a name: its length is a
+// power of two, at least twice the number of parameters that the text can hold, and every slot of
+// it is zero when the scan starts.
+func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index int) {
+	n := len(text)
+	if n > scanLimit {
+		panic("httpfield: a text past the greatest length is scanned")
+	}
+	slash := -1
+	for i := 0; i < n; i++ {
+		if text[i] == '/' {
+			slash = i
+			break
+		}
+	}
+	if slash < 0 {
+		return sh, MediaTypeReasonNoSlash, -1
+	}
+	subEnd := slash + 1
+	for subEnd < n && text[subEnd] != ';' && !isOWS(text[subEnd]) {
+		subEnd++
+	}
+	switch {
+	case slash == 1 && text[0] == '*':
+		return sh, MediaTypeReasonMediaRange, 0
+	case subEnd == slash+2 && text[slash+1] == '*':
+		return sh, MediaTypeReasonMediaRange, slash + 1
+	}
+	if reason, index := scanName(text, 0, slash, MediaTypeReasonTypeLength, MediaTypeReasonTypeCharacter); reason != "" {
+		return sh, reason, index
+	}
+	if reason, index := scanName(text, slash+1, subEnd, MediaTypeReasonSubtypeLength,
+		MediaTypeReasonSubtypeCharacter); reason != "" {
+		return sh, reason, index
+	}
+	sh = shape{slash: slash, subEnd: subEnd, canonical: subEnd}
+	mask := uint32(len(table) - 1)
+
+	p := subEnd
+	for {
+		q := p
+		for q < n && isOWS(text[q]) {
+			q++
+		}
+		switch {
+		case q == n && p == q:
+			return sh, "", 0
+		case q == n:
+			return sh, MediaTypeReasonTrailingWhitespace, p
+		case text[q] != ';':
+			return sh, MediaTypeReasonSeparator, q
+		}
+		r := q + 1
+		for r < n && isOWS(text[r]) {
+			r++
+		}
+		switch {
+		case r == n:
+			return sh, "", 0
+		case text[r] == ';':
+			p = r
+			continue
+		}
+
+		start := r
+		hash := hashSeed
+		for r < n && class[text[r]]&cToken != 0 {
+			hash = (hash ^ uint32(fold(text[r]))) * 16777619
+			r++
+		}
+		if r == start || r == n || text[r] != '=' {
+			return sh, MediaTypeReasonParameterName, r
+		}
+		nameLen := r - start
+		r++
+
+		written := 0
+		if r < n && text[r] == '"' {
+			open := r
+			r++
+			decoded, escapes, bare := 0, 0, true
+			for closed := false; !closed; {
+				if r == n {
+					return sh, MediaTypeReasonUnclosedQuote, open
+				}
+				c := text[r]
+				switch {
+				case c == '"':
+					closed = true
+					r++
+				case c == '\\':
+					if r+1 == n || class[text[r+1]]&cPair == 0 {
+						return sh, MediaTypeReasonQuotedPair, r
+					}
+					d := text[r+1]
+					if d == '"' || d == '\\' {
+						escapes++
+					}
+					bare = bare && class[d]&cToken != 0
+					decoded++
+					r += 2
+				case class[c]&cQdtext == 0:
+					return sh, MediaTypeReasonQuotedCharacter, r
+				default:
+					bare = bare && class[c]&cToken != 0
+					decoded++
+					r++
+				}
+			}
+			written = decoded
+			if !bare || decoded == 0 {
+				written = 2 + decoded + escapes
+			}
+		} else {
+			first := r
+			for r < n && class[text[r]]&cToken != 0 {
+				r++
+			}
+			if r == first {
+				return sh, MediaTypeReasonNoValue, r
+			}
+			written = r - first
+		}
+
+		// The name is found after its own value, and before whatever follows the value.
+		hash ^= hash >> 16
+		hash *= 0x7feb352d
+		hash ^= hash >> 15
+		for slot := hash & mask; ; slot = (slot + 1) & mask {
+			held := table[slot]
+			if held == 0 {
+				table[slot] = uint16(start + 1)
+				break
+			}
+			if equalName(text, int(held)-1, start) {
+				return sh, MediaTypeReasonDuplicateParameter, start
+			}
+		}
+		sh.parameters++
+		sh.canonical += 1 + nameLen + 1 + written
+		p = r
+	}
+}
+
+// judge scans text on a table that stands in this call's frame, of the least size that the text
+// can fill to half. Each size is a function of its own, so that a short text pays for a short table
+// to clear, and none of them leaves the stack.
+func judge(text string) (shape, MediaTypeReason, int) {
+	switch n := len(text); {
+	case n <= 128:
+		return judge128(text)
+	case n <= 1024:
+		return judge1024(text)
+	default:
+		return judge8192(text)
+	}
+}
+
+func judge128(text string) (shape, MediaTypeReason, int) {
+	var table [128]uint16
+	return scan(text, table[:])
+}
+
+func judge1024(text string) (shape, MediaTypeReason, int) {
+	var table [1024]uint16
+	return scan(text, table[:])
+}
+
+func judge8192(text string) (shape, MediaTypeReason, int) {
+	var table [8192]uint16
+	return scan(text, table[:])
+}
