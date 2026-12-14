@@ -271,3 +271,43 @@ func TestZeroValues(t *testing.T) {
 		t.Error("the zero media type has a parameter")
 	}
 }
+
+// An option that is refused makes no parser, and the value beside the error is the zero parser
+// whatever the options before it set: a parser that kept the lengths and the switch would read what
+// the zero one does not, to a length of 8,192 or with no parameter.
+func TestTheParserBesideARefusalIsTheZeroOne(t *testing.T) {
+	sets := map[string]httpfield.MediaTypeParserOptions{
+		"MaxLength":       {MaxLength: new(8192)},
+		"MinLength":       {MinLength: new(1)},
+		"AllowParameters": {AllowParameters: new(false)},
+		"all of them":     {MinLength: new(2), MaxLength: new(8192), AllowParameters: new(false), Types: []string{"text"}},
+	}
+	refusals := map[string]func(o *httpfield.MediaTypeParserOptions){
+		"empty Types":       func(o *httpfield.MediaTypeParserOptions) { o.Types = []string{} },
+		"empty Suffixes":    func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{} },
+		"bad Types":         func(o *httpfield.MediaTypeParserOptions) { o.Types = []string{"a", "*"} },
+		"bad Suffixes":      func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{"json", "x+y"} },
+		"a Suffixes with +": func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{"+"} },
+	}
+	long := "a/b;" + strings.Repeat("c", 2000) + "=d"
+	for setName, set := range sets {
+		for refusalName, refuse := range refusals {
+			options := set
+			refuse(&options)
+			parser, err := httpfield.NewMediaTypeParser(options)
+			if err == nil {
+				t.Errorf("%s, %s: made a parser", setName, refusalName)
+				continue
+			}
+			if !reflect.DeepEqual(parser, httpfield.MediaTypeParser{}) {
+				t.Errorf("%s, %s: the parser beside the error is %+v", setName, refusalName, parser)
+			}
+			if _, err := parser.Parse(long); err == nil {
+				t.Errorf("%s, %s: the parser reads a text of %d octets", setName, refusalName, len(long))
+			}
+			if _, err := parser.Parse("a/b;c=d"); err != nil {
+				t.Errorf("%s, %s: %v", setName, refusalName, err)
+			}
+		}
+	}
+}

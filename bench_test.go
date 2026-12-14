@@ -66,6 +66,35 @@ func parameters(max int, order, value string) string {
 	return b.String()
 }
 
+// shortNames is a text of names of one and then two characters, each of a value of one octet, that
+// fills max octets: the most parameters that a text can hold, and so the dearest to read. The
+// names are in the order of distinctNames, or in a random one.
+func shortNames(max int, random bool) (string, int) {
+	var list []string
+	size := 3
+	for _, name := range distinctNames() {
+		if size+len(name)+3 > max {
+			break
+		}
+		list = append(list, name)
+		size += len(name) + 3
+	}
+	if random {
+		rand.New(rand.NewPCG(3, 4)).Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
+	}
+	var b strings.Builder
+	b.WriteString("a/b")
+	for _, name := range list {
+		b.WriteString(";" + name + "=v")
+	}
+	return b.String(), len(list)
+}
+
+func mustShort(max int, random bool) string {
+	text, _ := shortNames(max, random)
+	return text
+}
+
 // BenchmarkParse reads a media type, the usual ones and the dearest found.
 func BenchmarkParse(b *testing.B) {
 	for _, tc := range []struct {
@@ -80,6 +109,10 @@ func BenchmarkParse(b *testing.B) {
 		{"1,024 octets, parameters ascending", 1024, parameters(1024, "ascending", "v")},
 		{"1,024 octets, parameters descending", 1024, parameters(1024, "descending", "v")},
 		{"1,024 octets, parameters in random order", 1024, parameters(1024, "random", "v")},
+		{"1,024 octets, names of one and two characters, ascending", 1024, mustShort(1024, false)},
+		{"1,024 octets, names of one and two characters, random order", 1024, mustShort(1024, true)},
+		{"8,192 octets, names of one and two characters, ascending", 8192, mustShort(8192, false)},
+		{"8,192 octets, names of one and two characters, random order", 8192, mustShort(8192, true)},
 		{"1,024 octets, names in capitals", 1024, parameters(1024, "upper", "v")},
 		{"1,024 octets, values with a quote", 1024, parameters(1024, "descending", `"\""`)},
 		{"1,024 octets, values to quote", 1024, parameters(1024, "descending", `"a b"`)},
@@ -156,71 +189,6 @@ func BenchmarkRefusal(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				sinkMediaType, sinkError = parser.Parse(over)
-			}
-		})
-	}
-}
-
-// collidingNames are parameter names that fall in one place of a table of names that is not
-// seeded: the hash is a seed's FNV-1a of the folded name, mixed, and the place its low bits. The
-// text is the dearest that a table with no seed would meet, and the seed that the package chooses
-// at start makes it an ordinary one.
-func collidingNames(n int, mask uint32) []string {
-	const alphabet = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyz"
-	slot := func(name string) uint32 {
-		h := uint32(2166136261)
-		for i := 0; i < len(name); i++ {
-			h = (h ^ uint32(name[i])) * 16777619
-		}
-		h ^= h >> 16
-		h *= 0x7feb352d
-		h ^= h >> 15
-		return h & mask
-	}
-	var found []string
-	var walk func(prefix string, width int)
-	walk = func(prefix string, width int) {
-		if len(found) >= n {
-			return
-		}
-		if len(prefix) == width {
-			if slot(prefix) == 5 {
-				found = append(found, prefix)
-			}
-			return
-		}
-		for i := 0; i < len(alphabet); i++ {
-			walk(prefix+string(alphabet[i]), width)
-		}
-	}
-	for width := 1; len(found) < n && width <= 4; width++ {
-		walk("", width)
-	}
-	return found
-}
-
-func BenchmarkCollidingNames(b *testing.B) {
-	for _, tc := range []struct {
-		max  int
-		mask uint32
-	}{{1024, 1023}, {8192, 8191}} {
-		parser := benchParser(b, tc.max)
-		var text strings.Builder
-		text.WriteString("a/b")
-		for _, name := range collidingNames(3000, tc.mask) {
-			if text.Len()+len(name)+4 > tc.max {
-				break
-			}
-			text.WriteString(";" + name + "=v")
-		}
-		if _, err := parser.Parse(text.String()); err != nil {
-			b.Fatal(err)
-		}
-		b.Run(fmt.Sprint(tc.max), func(b *testing.B) {
-			b.SetBytes(int64(text.Len()))
-			b.ReportAllocs()
-			for b.Loop() {
-				sinkValid = parser.Valid(text.String())
 			}
 		})
 	}

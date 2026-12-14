@@ -142,3 +142,27 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 		sinkBool = big.Valid(text[:8192])
 	}()
 }
+
+// A name that a caller gives holds its own octets, which the caller can change under a string with
+// unsafe. The parser copies each name, so that what it admits does not change with them. The
+// names are in lower case already, where strings.ToLower makes no copy of its own.
+func TestAChangeUnderANameOfTheCallerChangesNothing(t *testing.T) {
+	buf := []byte("textimage+jsonxml")
+	name := func(from, to int) string { return unsafe.String(&buf[from], to-from) }
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+		Types:    []string{name(0, 4), name(4, 9)},
+		Suffixes: []string{name(10, 14), name(14, 17)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range buf {
+		buf[i] = 'z'
+	}
+	for text, want := range map[string]bool{"text/a+json": true, "image/a+xml": true, "zzzz/a+zzzz": false,
+		"zzzzz/a+zzz": false, "text/a+xml": true, "image/a+json": true} {
+		if got := parser.Valid(text); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}

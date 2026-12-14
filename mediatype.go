@@ -1,6 +1,7 @@
 package httpfield
 
 import (
+	"errors"
 	"iter"
 	"slices"
 	"strings"
@@ -85,6 +86,38 @@ func (m MediaType) Equal(other MediaType) bool { return m.text == other.text }
 // run of token characters and otherwise as a quoted string whose quote and backslash are escaped
 // by a backslash. There is no whitespace. It is the value's own text, and writes nothing.
 func (m MediaType) String() string { return m.text }
+
+// widest reads a text to the greatest length that a parser admits, so that any media type that a
+// parser can read reads again from its text.
+var widest = MediaTypeParser{max: maxLengthBound}
+
+// MarshalText gives the canonical text, as [MediaType.String] does, so that encoding/json writes
+// a MediaType as a string. It refuses the zero MediaType, which is no media type, and a JSON field
+// that may hold none is `omitzero`.
+func (m MediaType) MarshalText() ([]byte, error) {
+	if m.text == "" {
+		return nil, errors.New("httpfield: the zero MediaType is no media type")
+	}
+	return []byte(m.text), nil
+}
+
+// UnmarshalText reads text as [ParseMediaType] does, but to the greatest length that a parser
+// admits, 8,192 octets, so that whatever [MediaType.MarshalText] writes is read again. A refusal is
+// a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. m keeps
+// nothing of text.
+//
+// A field that takes text from a stranger under a lower limit is a string, which a
+// [MediaTypeParser] then reads. encoding/json turns a lone surrogate, and an octet that is no
+// UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that character, so the
+// read refuses it.
+func (m *MediaType) UnmarshalText(text []byte) error {
+	read, err := widest.Parse(string(text))
+	if err != nil {
+		return err
+	}
+	*m = read
+	return nil
+}
 
 // compareFolded orders two strings by their bytes with the ASCII capitals taken as lower case.
 func compareFolded(a, b string) int {

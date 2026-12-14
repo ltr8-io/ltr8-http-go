@@ -152,20 +152,34 @@ Each is easy to break silently; the test that holds it is named.
   (`TestTheDefaultAndTheUpperBound`). A `MinLength` alone raises no maximum, and a 0 is a number
   that a caller sets (`TestAZeroIsSet`).
 - **Options that admit nothing make no parser**, each message compared whole and each rule broken
-  alone. The parser beside the error is the zero one, which reads as `NewMediaTypeParser` of no
-  option does (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers or
-  lists (`TestNothingOfTheCallerIsKept`). What the options admit is in
+  alone. The parser beside the error is the zero one, whatever options came before the refused
+  one, and it reads as `NewMediaTypeParser` of no option does (`TestOptions`, `TestZeroValues`,
+  `TestTheParserBesideARefusalIsTheZeroOne`). A parser keeps none of the caller's pointers or
+  lists, nor the octets of a name (`TestNothingOfTheCallerIsKept`,
+  `TestAChangeUnderANameOfTheCallerChangesNothing`). What the options admit is in
   `TestWhatTheOptionsAdmit`.
 - **A name that repeats is found in one step a name**, by a table on the stack that is sized for the
-  text, and not by comparing each name with every other. Its hash starts from a number chosen when
-  the program starts (`BenchmarkParse` at 1,024 and 8,192 octets, and `BenchmarkCollidingNames`,
-  by their rate; no test reads a clock). The table of each size is filled as far as a text can fill
-  it (`TestEveryTierOfTheTable`).
+  text, and not by comparing each name with every other. Its hash is `hash/maphash` with a seed
+  made when the program starts, over the name folded to lower case in a buffer on the stack, so
+  that nothing is allocated. maphash promises a uniform hash of a seed the process chooses, and no
+  more. No text of colliding names is built, since none can be: the cost where every name falls in
+  one slot is measured by fixing the slot in a copy (README, Cost). The table of each size is
+  filled as far as a text can fill it (`TestEveryTierOfTheTable`; `BenchmarkParse`, the rows of
+  names of one and two characters, by their rate; no test reads a clock).
+- **`judge128`, `judge1024` and `judge8192` are `//go:noinline`**, since inlined they give every
+  read a frame of 18,744 octets (`TestTheTablesAreNotInlined`).
 - **The canonical text is the library's own spelling**, and a text written reads again as an equal
   media type (`TestHub`, the family `choice-canonical-text`; `TestTheTextWrittenReadsAgain`,
   `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
   the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not compile
   (`TestEqualsDoesNotCompile`).
+- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**: the canonical text; an error
+  for the zero value; a read to the greatest length, 8,192, so that what is written is read again;
+  the receiver left as it was by a refusal; nothing kept of the octets; and U+FFFD, which
+  `encoding/json` makes of a lone surrogate or an octet that is no UTF-8, refused
+  (`TestJSONOfAField`, `TestJSONOfAMapValue`, `TestJSONOfTheZeroValue`, `TestJSONNull`,
+  `TestUnmarshalTextRefusalsLeaveTheReceiver`, `TestUnmarshalTextTakesTheGreatestLength`,
+  `TestUnmarshalTextKeepsNothing`, `TestJSONOfWhatIsNoUnicode`, `TestUnmarshalTextOfANonString`).
 - **A value is immutable and holds none of the text it was read from**
   (`TestAMediaTypeNeverChanges`, `TestAMediaTypeHoldsNoPartOfTheText`). The zero value is no media
   type and answers each question with nothing (`TestZeroValues`).
@@ -174,10 +188,13 @@ Each is easy to break silently; the test that holds it is named.
   `TestValidOfARefusalAllocatesNothing`); a read makes the canonical text once, the parameters once
   and a string for each value that holds a quote or a backslash, and a refusal its error alone
   (`TestNoReadAllocatesWhereItNeedNot`, `TestTheBytesThatAReadMakes`). The length that the scan
-  finds for the canonical text is the length that `build` writes
-  (`TestTheScanFindsTheLengthOfTheCanonicalText`).
+  finds for the canonical text is the length that `build` writes, for random texts and for each
+  quoted value that adds or drops a quote or a backslash
+  (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).
 - **A message is compared whole**, and quotes none of the text (`TestMessages`,
-  `TestConstraintMessages`). **No error holds the text or a media type** (`TestErrorsHoldNoText`).
+  `TestConstraintMessages`, and of a reason and a constraint that are not known,
+  `TestMessagesOfWhatIsNotKnown`). **No error holds the text or a media type**
+  (`TestErrorsHoldNoText`).
   A refusal is the `*MediaTypeSyntaxError` or the `*MediaTypeConstraintError` itself, never wrapped
   (`TestErrorsAreFoundByType`).
 - **The reasons and the constraints are named as the suite names them**

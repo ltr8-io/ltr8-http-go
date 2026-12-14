@@ -1,6 +1,7 @@
 package httpfield_test
 
 import (
+	"encoding"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -18,8 +19,8 @@ import (
 // The surface is what the hub's docs/surface.md lists for the Go and nothing more: what is public
 // after 1.0.0 cannot be taken away. A name added here is added to the hub's docs/surface.md too.
 var wantSurface = []string{
-	"MediaType", "MediaType.Equal", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
-	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaTypeConstraint",
+	"MediaType", "MediaType.Equal", "MediaType.MarshalText", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
+	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaType.UnmarshalText", "MediaTypeConstraint",
 	"MediaTypeConstraintAllowParameters", "MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
 	"MediaTypeConstraintError.Error", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
 	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes", "MediaTypeParser", "MediaTypeParser.Parse",
@@ -50,6 +51,10 @@ var (
 	_ func(httpfield.MediaType, string) (string, bool)                                           = httpfield.MediaType.Parameter
 	_ func(httpfield.MediaType, httpfield.MediaType) bool                                        = httpfield.MediaType.Equal
 	_ func(httpfield.MediaType) string                                                           = httpfield.MediaType.String
+	_ func(httpfield.MediaType) ([]byte, error)                                                  = httpfield.MediaType.MarshalText
+	_ func(*httpfield.MediaType, []byte) error                                                   = (*httpfield.MediaType).UnmarshalText
+	_ encoding.TextMarshaler                                                                     = httpfield.MediaType{}
+	_ encoding.TextUnmarshaler                                                                   = (*httpfield.MediaType)(nil)
 )
 
 func sources(t *testing.T) (*token.FileSet, []*ast.File) {
@@ -287,7 +292,8 @@ func TestTheKindOfEachName(t *testing.T) {
 		typ     reflect.Type
 		methods []string
 	}{
-		{reflect.TypeFor[httpfield.MediaType](), []string{"Equal", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type"}},
+		{reflect.TypeFor[httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type"}},
+		{reflect.TypeFor[*httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type", "UnmarshalText"}},
 		{reflect.TypeFor[httpfield.MediaTypeParser](), []string{"Parse", "Valid", "Violation"}},
 		{reflect.TypeFor[*httpfield.MediaTypeSyntaxError](), []string{"Error"}},
 		{reflect.TypeFor[*httpfield.MediaTypeConstraintError](), []string{"Error"}},

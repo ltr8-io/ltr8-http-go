@@ -1,6 +1,6 @@
 package httpfield
 
-import "math/rand/v2"
+import "hash/maphash"
 
 // The classes of a byte, each a bit. They are built from the RFCs' lists of characters, and
 // TestEveryByteIsClassifiedAsTheRFCsSay holds each row.
@@ -52,10 +52,35 @@ const (
 	scanLimit = 8192
 )
 
-// hashSeed starts the hash of a name, and is chosen when the program starts, so that no text can be
-// made whose names all fall in one place of the table: such a text takes time in the square of its
-// parameters, and a seed that a caller can know is one that it can be made for.
-var hashSeed = rand.Uint32()
+// hashSeed seeds the hash of a name. It is made when the program starts, so that the places of
+// names in the table differ from one run to the next. hash/maphash promises a hash that is
+// uniform over the 64 bits and is of a seed that the process chooses; it promises no more, and
+// is no cryptographic hash. A text whose names all meet in one place costs time in the square of
+// its parameters, and the README gives that cost.
+var hashSeed = maphash.MakeSeed()
+
+// slotOf hashes a name without ASCII case. The octets are folded into a buffer on the stack, since
+// maphash has no fold, and nothing is allocated.
+func slotOf(name string) uint64 {
+	var buf [64]byte
+	if len(name) <= len(buf) {
+		for i := 0; i < len(name); i++ {
+			buf[i] = fold(name[i])
+		}
+		return maphash.Bytes(hashSeed, buf[:len(name)])
+	}
+	var h maphash.Hash
+	h.SetSeed(hashSeed)
+	for len(name) > 0 {
+		n := min(len(name), len(buf))
+		for i := 0; i < n; i++ {
+			buf[i] = fold(name[i])
+		}
+		h.Write(buf[:n])
+		name = name[n:]
+	}
+	return h.Sum64()
+}
 
 func fold(b byte) byte {
 	if 'A' <= b && b <= 'Z' {
@@ -187,9 +212,7 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 		}
 
 		start := r
-		hash := hashSeed
 		for r < n && class[text[r]]&cToken != 0 {
-			hash = (hash ^ uint32(fold(text[r]))) * 16777619
 			r++
 		}
 		if r == start || r == n || text[r] != '=' {
@@ -247,10 +270,7 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 		}
 
 		// The name is found after its own value, and before whatever follows the value.
-		hash ^= hash >> 16
-		hash *= 0x7feb352d
-		hash ^= hash >> 15
-		for slot := hash & mask; ; slot = (slot + 1) & mask {
+		for slot := uint32(slotOf(text[start:start+nameLen])) & mask; ; slot = (slot + 1) & mask {
 			held := table[slot]
 			if held == 0 {
 				table[slot] = uint16(start + 1)
@@ -267,8 +287,9 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 }
 
 // judge scans text on a table that stands in this call's frame, of the least size that the text
-// can fill to half. Each size is a function of its own, so that a short text pays for a short table
-// to clear, and none of them leaves the stack.
+// can fill by under a quarter: at most 31 names of 128, 214 of 1,024 and 1,648 of 8,192. Each size
+// is a function of its own, so that a short text pays for a short table to clear, and none of them
+// leaves the stack.
 func judge(text string) (shape, MediaTypeReason, int) {
 	switch n := len(text); {
 	case n <= 128:
@@ -280,16 +301,24 @@ func judge(text string) (shape, MediaTypeReason, int) {
 	}
 }
 
+// The three are not inlined, and TestTheTablesAreNotInlined holds it. Inlined into judge, they
+// give every read a frame of 18,744 octets, whatever the text's length. The compiler would inline
+// judge128 at a cost of 81 where its limit is 80, so a small change to scan could turn it on
+// without a word.
+//
+//go:noinline
 func judge128(text string) (shape, MediaTypeReason, int) {
 	var table [128]uint16
 	return scan(text, table[:])
 }
 
+//go:noinline
 func judge1024(text string) (shape, MediaTypeReason, int) {
 	var table [1024]uint16
 	return scan(text, table[:])
 }
 
+//go:noinline
 func judge8192(text string) (shape, MediaTypeReason, int) {
 	var table [8192]uint16
 	return scan(text, table[:])

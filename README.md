@@ -67,9 +67,10 @@ ends in `+`.
 `String` is the one text of a media type: the type, `/`, the subtype, and for each parameter `;`,
 the name, `=` and the value, written as a token where it is a non-empty run of token characters and
 otherwise as a quoted string with `"` and `\` escaped by `\`. It holds no whitespace. RFC 9110
-makes names case-insensitive, parameter order meaningless and a token equal to its quoted form,
-and chooses no spelling, so the spelling is the library's. A text that is written reads again as an
-equal media type.
+section 5.6.6 makes names case-insensitive and lets a value that is a token be sent as a quoted
+string, and RFC 6838 section 4.3 makes the order of parameters mean nothing. None of them chooses a
+spelling, so the spelling is the library's. A text that is written reads again as an equal media
+type.
 
 Two media types are equal where their texts are, so `Equal` compares them, and the `String` of one
 is the key of a map. The zero `MediaType` is equal to itself and to no other.
@@ -86,6 +87,24 @@ A `MediaType` never changes, and holds none of the text it was read from. The va
 the canonical text is one string of at most as many octets as the text read, and each parameter adds
 32 octets, as two string headers. A value that is made from part of a larger text keeps no part of
 it in memory, which a test holds by reading the end of a text of 64 MiB.
+
+### JSON and text
+
+A `MediaType` is a `encoding.TextMarshaler` and a `encoding.TextUnmarshaler`, so `encoding/json`
+writes one as a string and reads one from a string, as a field, an element of a slice and a value
+of a map. It is no key of a map, since it is not comparable: the `String` of one is.
+
+- `MarshalText` gives the canonical text. It refuses the zero `MediaType`, which is no media type,
+  and so a field that may hold none is `omitzero`, or a pointer.
+- `UnmarshalText` reads as `ParseMediaType` does, but to the greatest length, 8,192 octets, so that
+  whatever is written is read again. A refusal is the same `*MediaTypeSyntaxError` or
+  `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON `null` is no text, and
+  `encoding/json` leaves the field as it was without calling it. It keeps nothing of the octets it
+  is given.
+- A field that takes text from a stranger under a lower limit is a `string`, which a
+  `MediaTypeParser` then reads. `encoding/json` turns a lone surrogate, and an octet that is no
+  UTF-8, into U+FFFD before it gives the text to `UnmarshalText`, and no media type holds that
+  character, so the read refuses it: `"text/\ud800"` is refused as `SUBTYPE_CHARACTER` at 5.
 
 ### What a media type is
 
@@ -284,37 +303,52 @@ the call alone. The text is read to its end, and the answer is formatted after t
 
 | Call | Text | Time | Allocations |
 |---|---|---:|---|
-| `ParseMediaType` | `text/html`, 9 octets | 44 ns | the 16 B of the text, once |
-| `ParseMediaType` | `application/json`, 16 octets | 53 ns | the 16 B of the text, once |
-| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 133 ns | 64 B, 3 times |
-| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 198 ns | 112 B, twice |
-| `ValidMediaType` | the four above | 18 to 78 ns | none |
-| `Parse` | 1,023 octets of 204 parameters, in name order | 5.7 us | 7,808 B, twice |
-| `Parse` | 1,023 octets of 204 parameters, in random order: the dearest read at the default | 10.5 us | 7,808 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in name order | 45 us | 57,344 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in random order: the dearest read found | 100 us | 57,344 B, twice |
-| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 75 us | 48,232 B, 911 times |
-| `Valid` | 8,187 octets of parameters, any order | 10 us | none |
-| a text refused at its last octet, whatever the reason | 1,024 octets | 1.2 us | the 24 B of the error |
-| a text refused at its last octet, whatever the reason | 8,192 octets | 10 us | the 24 B of the error |
-| a text with no `/` | 8,192 octets | 2.4 us | the 24 B of the error |
+| `ParseMediaType` | `text/html`, 9 octets | 48 ns | the 16 B of the text, once |
+| `ParseMediaType` | `application/json`, 16 octets | 62 ns | the 16 B of the text, once |
+| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 148 ns | 64 B, 3 times |
+| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 221 ns | 112 B, twice |
+| `ValidMediaType` | the four above | 22 to 94 ns | none |
+| `Parse` | 1,023 octets of 204 parameters, in name order | 7.1 us | 7,808 B, twice |
+| `Parse` | 1,023 octets of 204 parameters, in random order | 12.1 us | 7,808 B, twice |
+| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.0 us | 7,936 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in name order | 53 us | 57,344 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in random order | 105 us | 57,344 B, twice |
+| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 114 to 120 us | 65,536 B, twice |
+| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 82 us | 48,232 B, 911 times |
+| `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.7 us | none |
+| `Valid` | 8,192 octets of 1,648 parameters | 19.3 to 19.6 us | none |
+| a text refused at its last octet, whatever the reason | 1,024 octets | 2.3 us | the 24 B of the error |
+| a text refused at its last octet, whatever the reason | 8,192 octets | 16.6 us | the 24 B of the error |
+| a text with no `/` | 8,192 octets | 2.5 us | the 24 B of the error |
 | any text refused for its length | any | 11 ns | the 16 B of the error |
 
-A read of a text costs about 1.2 ns an octet to judge, and with the value 5.5 ns an octet when the
-parameters are in order and 12 ns when they are not, whatever the size: the time of 8,192 octets is
-eight times that of 1,024. The dearest refusal costs what a read of the text costs, since the text
-is judged to its end, and a text of 1,024 octets is refused in 1.2 us. A text refused for its length
-is not read.
+The time of a read is the judging and then the building. Judging costs about 2.3 us for 1,024
+octets of parameters and 16.6 us for 8,192, since each name is hashed and found in the table.
+Building sorts the parameters, so a text of parameters out of order costs more than the same in
+order: 8,192 octets are 7.5 times 1,024 in order, and 8.7 times in random order, not eight times,
+since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204. The dearest
+refusal costs what judging the text costs, since a text is judged to its end. A text refused for
+its length is not read.
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
-stack, and not by comparing each name with every other. Its hash starts from a number chosen when
-the program starts, so that no text can be made whose names meet in one place, which would take
-time in the square of their number. `BenchmarkCollidingNames` reads names that meet in one place
-under the hash with no start: with the start chosen they cost as any others do.
+stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,
+by the length of the text, and no text fills it by more than a quarter. The hash is `hash/maphash`
+with a seed that the program makes when it starts, over the name with its ASCII capitals folded,
+and nothing is allocated by it. `hash/maphash` promises a hash that is uniform and of a seed that
+the process chooses, and no more: it is not a cryptographic hash. The package claims nothing
+beyond that, and builds no text of colliding names.
 
-A `MediaType` holds its canonical text, 56 octets of its own, and 32 octets for each parameter.
-Go rounds a block up to its size class, so `text/html;charset=utf-8` holds a text of 24 octets and a
-slice of 32, besides the 56.
+What it costs where every name falls in one slot, which is the worst a table can do, was measured
+by fixing the slot in a copy of the package: a text of 214 parameters of 1,024 octets is read in
+46 us and checked in 36 us, and one of 1,648 parameters of 8,192 octets is read in 2.0 ms and
+checked in 1.9 ms: a read costs 3.5 and 17 times what it did, and a check 14 and 100 times. That
+is time in the square of the number of parameters, and its bound is the length limit.
+
+A `MediaType` holds its canonical text, 56 octets of its own, and 32 octets for each parameter,
+and the string of each value that holds a `"` or a `\`, which is the value as it is read, in the
+size class that holds it. Go rounds a block up to its size class, so `text/html;charset=utf-8`
+holds a text of 24 octets and a slice of 32, besides the 56. The value of `a="\""` is a string of
+its own of one octet.
 
 ## Requirements
 

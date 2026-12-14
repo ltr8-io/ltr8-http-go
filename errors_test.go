@@ -166,3 +166,22 @@ func TestTheNamesAreTheSuites(t *testing.T) {
 		t.Errorf("options that no constraint names: %v", fields)
 	}
 }
+
+// A reason or a constraint that the package does not know is shown by its own text. The types are
+// strings, so a caller can make one, and a message that says nothing of it would hide it in a log.
+func TestMessagesOfWhatIsNotKnown(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&httpfield.MediaTypeSyntaxError{Reason: "SOMETHING_NEW", Index: 7}, "httpfield: not a media type: SOMETHING_NEW, at byte 7"},
+		{&httpfield.MediaTypeSyntaxError{Reason: "SOMETHING_NEW", Index: -1}, "httpfield: not a media type: SOMETHING_NEW"},
+		{&httpfield.MediaTypeSyntaxError{}, "httpfield: not a media type: , at byte 0"},
+		{&httpfield.MediaTypeConstraintError{Constraint: "SomethingNew"}, "httpfield: the text breaks SomethingNew"},
+		{&httpfield.MediaTypeConstraintError{}, "httpfield: the text breaks "},
+	} {
+		if got := tc.err.Error(); got != tc.want {
+			t.Errorf("%q, want %q", got, tc.want)
+		}
+	}
+}

@@ -2,6 +2,8 @@ package httpfield
 
 import (
 	"math/rand/v2"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -37,5 +39,57 @@ func TestTheScanFindsTheLengthOfTheCanonicalText(t *testing.T) {
 	}
 	if checked < 10000 {
 		t.Errorf("only %d texts were read", checked)
+	}
+}
+
+// judge128, judge1024 and judge8192 are not inlined into judge. The compiler is asked, since the
+// size of a frame is no part of any answer that another test can read.
+func TestTheTablesAreNotInlined(t *testing.T) {
+	cmd := exec.Command("go", "build", "-gcflags=-m=2", "-o", os.DevNull, ".")
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	text := string(out)
+	for _, name := range []string{"judge128", "judge1024", "judge8192"} {
+		for _, bad := range []string{"can inline " + name, "inlining call to " + name} {
+			if strings.Contains(text, bad) {
+				t.Errorf("the compiler says %q", bad)
+			}
+		}
+		if !strings.Contains(text, "cannot inline "+name+": marked go:noinline") {
+			t.Errorf("the compiler does not say that %s is marked go:noinline", name)
+		}
+	}
+}
+
+// The canonical length of the value of a parameter is written out for the values that each add or
+// leave out a quote or a backslash, which a random text meets rarely: an empty quoted value is
+// written with its quotes, an escaped quote and an escaped backslash with their backslash, and an
+// escaped letter is the letter.
+func TestTheScanFindsTheLengthOfAQuotedValue(t *testing.T) {
+	for _, tc := range []struct{ text, canonical string }{
+		{`a/b;a=""`, `a/b;a=""`},
+		{`a/b;a="";b=""`, `a/b;a="";b=""`},
+		{`a/b;a="\\"`, `a/b;a="\\"`},
+		{`a/b;a="\""`, `a/b;a="\""`},
+		{`a/b;a="x\\y"`, `a/b;a="x\\y"`},
+		{`a/b;a="\\\\"`, `a/b;a="\\\\"`},
+		{`a/b;a="\a"`, `a/b;a=a`},
+		{`a/b;a="a b"`, `a/b;a="a b"`},
+		{`a/b;a="\ "`, `a/b;a=" "`},
+		{`a/b;a="ab"`, `a/b;a=ab`},
+		{`a/b;a="\"\""`, `a/b;a="\"\""`},
+	} {
+		sh, reason, _ := judge(tc.text)
+		if reason != "" {
+			t.Errorf("%s: %s", tc.text, reason)
+			continue
+		}
+		m := build(tc.text, sh)
+		if m.text != tc.canonical || sh.canonical != len(tc.canonical) {
+			t.Errorf("%s: written %q, scan says %d octets, want %q", tc.text, m.text, sh.canonical, tc.canonical)
+		}
 	}
 }
