@@ -1,0 +1,221 @@
+# ltr8-http-go - the media type of an HTTP field
+
+A Go package, `httpfield`, that reads the media type of RFC 9110 section 8.3.1 with the names of
+RFC 6838 section 4.2 and the structured syntax suffix of RFC 6839, strictly, writes one canonical
+text for it, and holds a read to a length and to options.
+
+`scan.go` judges a text by the contract's order and answers a reason and an index, and allocates
+nothing. `mediatype.go` holds the `MediaType` and `build`, which makes one of a text that `scan`
+passed. `parser.go` holds the options, the `MediaTypeParser` and the reads, and `errors.go` the
+refusals. It has no dependency: a text is a `string`, and the package never hands a read to the
+host's. `mime.ParseMediaType` takes texts that the RFCs refuse, and refuses some that they allow
+(`README.md`, What `mime` reads).
+
+`README.md` is the account a consumer reads.
+
+This repository is the Go port of the ltr8-http project, one library in several languages, managed
+from its hub, `../ltr8-http` ([ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http)). The hub
+holds what every port shares:
+
+- the issues, for every port: this repository takes none and keeps no list of outstanding work;
+- `conformance/` - the suite that says the ports agree;
+- `docs/surface.md` - each question's name in each language;
+- `docs/differences.md` - the differences that are deliberate;
+- `docs/releasing.md` - the rules every release keeps.
+
+Five rules are the project's:
+
+- **No port is the reference.** Where two ports differ is settled by RFC 9110, RFC 6838 and
+  RFC 6839, and never by what another port answers. What the hub does not answer is asked there.
+- **The value's type is the host's, where it has one.** The standard library has none that holds a
+  media type with nothing lost (`mime.ParseMediaType` gives a string and a map), so the package
+  defines `MediaType`. It holds a slice, so that `==` does not compile and `Equal` is the
+  comparison.
+- **A read refuses with a typed error** that carries a stable reason and an index, or the option
+  broken. They are the contract between ports; the message is this port's own.
+- **A change starts from an issue at the hub**, which a commit and a pull request name as
+  `Refs ltr8-io/ltr8-http#N` and never close: an issue that names ports is closed at the hub, when
+  its fix is released in every port it names. No issue is opened here, and no pull request is taken
+  from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
+- **The version is the project's**, the same in every port. No file here holds one: a Go module's
+  version is its tag, and the owner agrees one first.
+
+## Build
+
+**This list is the CI job, in order** (`.github/workflows/ci.yml`).
+
+```bash
+./scripts/fetch-references.sh      # the hub's suite, at its pinned commit
+test -z "$(gofmt -l .)"
+go mod tidy -diff
+go vet ./...
+go test ./...
+go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
+```
+
+CI runs the job on Go 1.26.0, the oldest `go.mod` admits, named `Go 1.26`, and on the newest 1.27,
+named `Go 1.27`. `GOTOOLCHAIN=go1.26.0 go test ./...` runs another Go than the one installed.
+`go test -run '^$' -bench .` times a read of each shape at the greatest lengths that the options
+admit, and a refusal at the last octet. A row of refusals checks the reason and the index of what
+it times, before the clock, so that no row times another refusal. The call alone is in the clock.
+
+The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
+any other. **A suite that is not fetched fails the tests**, and is never skipped.
+`LTR8_HUB_HTTP` names another checkout of the hub, so that this port is tested on a change to the
+suite before the pin moves. A text that the fuzzing finds at fault is written to `testdata/fuzz/`,
+and is committed with the fix.
+
+## A change
+
+All work goes through a pull request: a branch off `main`, a pull request against `main`, and
+nothing committed to `main` directly. A commit to a branch waits for nothing. A pull request of
+code is assessed by an agent that did not write it. The manager merges it.
+
+Before a pull request, run these and report the results:
+
+1. **The CI job, every step and in its order** (Build), on both versions of Go. Count the cases the
+   suite's reader ran, and those it skipped.
+2. **A rule that an invariant names is broken, and its test is seen to fail.** A fix's test fails
+   without the fix. A break that no test catches is looked at twice: the compiler takes out a loop
+   whose result is not used. Breaks are planted in a copy, in a directory named for this port.
+3. **Comments in every edited file say why, never what** (Conventions).
+4. **`README.md`, `CHANGELOG.md` and the invariants below say what the library now does.** A figure
+   of the README is measured again after the last change to the code.
+5. **A change to the surface is a change to the hub's `docs/surface.md` too**, and a difference
+   from the other ports is an entry of its `docs/differences.md`.
+
+A commit ends with `Refs ltr8-io/ltr8-http#N`, where the hub has an issue, then the co-author line.
+CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`.
+
+## Releasing
+
+A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
+hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no
+tag is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**:
+no `go get`, `go install`, `go list -m` or `go mod download` of its path, and
+`GOPRIVATE=github.com/ltr8-io/*` and `GOPROXY=off` are set in every command. A Go port is tagged
+only when every port of the project is ready. The steps are the standards' `docs/port-setup.md`,
+Go, Release.
+
+## Conventions
+
+- Go 1.26.0 and no dependency, for the tests too. No `unsafe` but in `guard_test.go`, and no
+  `reflect` outside the tests.
+- **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
+  "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
+  the one place a comment says what.
+- A behaviour is pinned by a test that asserts results exactly, and a message is compared whole.
+- No test reads a clock: a rule that a read looks no further than a place is held by a text that
+  faults where it is read. A time is measured by a benchmark, with the call alone in the clock.
+- No literal control, BOM, NEL, LS or PS character in source or tests: an escape. A character
+  beyond ASCII in a Go source is an escape too.
+- Prose wraps at 100 columns, tables and URLs apart. `gofmt` wraps no line, so the length of a
+  comment is held by `TestLinesAreWithin100Columns`.
+- The least is public (`TestThePublicSurface`): a function can be added after 1.0.0 and not
+  removed.
+
+## Invariants
+
+Each is easy to break silently; the test that holds it is named.
+
+- **Every case of the hub's suite runs and passes**, but the 7 of a lone surrogate (`TestHub`). The
+  port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has none.
+  It has `octets`, since a string holds any octets, and runs those 310, and the 2 that state an
+  option below 0. The counts are asserted, by family, by format and in all, and against the hub's
+  README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is not there fails, and
+  `hubDirectory` never skips (`TestAMissingSuiteFails`); what is skipped is what a declaration
+  marks (`TestWhatIsSkippedIsWhatIsDeclared`). `suite_test.go` reads a hub's suite and knows
+  nothing of media types, so that another port copies it.
+- **The reader fails what is wrong**: a planted wrong answer of each member a case can state, the
+  first, a middle and the last parameter among them, and each fault of the suite's shape, fail it
+  through the function that runs the suite (`TestAPlantedWrongAnswerFailsTheReader`,
+  `TestAPlantedFaultOfTheSuiteFailsTheReader`).
+- **A text is read strictly, by this package**, by RFC 9110, RFC 6838 and the contract's order, and
+  never by the host's reads. It is held to a second reading apart from the library: regular
+  expressions of the ABNF, and a reader of its own that finds the first fault by the contract's
+  order. Every short text over an alphabet that makes each fault, random texts, texts of many
+  parameters, every byte in each place, random options and `FuzzRead` ask both
+  (`TestEveryShortTextAgainstASecondReading`, `TestRandomTextsAgainstASecondReading`,
+  `TestManyParametersAgainstASecondReading`, `TestEveryByteAgainstASecondReading`,
+  `TestRandomOptionsAgainstASecondReading`). The table of character classes is held by an input of
+  every byte in each place of a text (`TestEveryByteAgainstASecondReading`).
+- **The refusal is the first fault in the contract's order**: the `/`, a media range, the type, the
+  subtype, then each parameter from the left, a repeated name after its own value. An index counts
+  bytes (`TestHub`, the families `first-fault` and `media-ranges`; the tests above).
+- **The length counts octets as the text is written, and is judged first**, from the length alone,
+  before any byte is read. The test maps memory that faults for every byte of the text, so a scan
+  before the judgement or a count that reads the text is a failed test and no crash
+  (`TestNoTextThatTheOptionsRefuseIsRead`, `TestTheGuardedTextFaultsWhereItIsRead`). It is built
+  for darwin and linux, and holds `unsafe`, which no other file may.
+- **The default is 1,024 octets and the upper bound 8,192**, and one octet more is refused
+  (`TestTheDefaultAndTheUpperBound`). A `MinLength` alone raises no maximum, and a 0 is a number
+  that a caller sets (`TestAZeroIsSet`).
+- **Options that admit nothing make no parser**, each message compared whole and each rule broken
+  alone. The parser beside the error is the zero one, whatever options came before the refused
+  one, and it reads as `NewMediaTypeParser` of no option does (`TestOptions`, `TestZeroValues`,
+  `TestTheParserBesideARefusalIsTheZeroOne`). A parser keeps none of the caller's pointers or
+  lists, nor the octets of a name (`TestNothingOfTheCallerIsKept`,
+  `TestAChangeUnderANameOfTheCallerChangesNothing`). What the options admit is in
+  `TestWhatTheOptionsAdmit`.
+- **A name that repeats is found in one step a name**, by a table on the stack that is sized for the
+  text, and not by comparing each name with every other. Its hash is `hash/maphash` with a seed made
+  when the program starts, over the name folded to lower case in a buffer on the stack, so that
+  nothing is allocated. maphash promises a uniform hash of a seed the process chooses, and no more.
+  No text of colliding names is built: the cost where every name falls in one slot is measured by
+  fixing the slot in a copy (README, Cost). The table of each size is filled as far as a text can
+  fill it (`TestEveryTierOfTheTable`, `TestALongNameThatRepeatsInCapitals`; `BenchmarkParse`, the
+  rows of names of one and two characters, by their rate; no test reads a clock).
+- **`judge128`, `judge1024` and `judge8192` are `//go:noinline`**, since inlined they give every
+  read a frame of 18,744 octets (`TestTheTablesAreNotInlined`).
+- **The canonical text is the library's own spelling**, and a text written reads again as an equal
+  media type (`TestHub`, the family `choice-canonical-text`; `TestTheTextWrittenReadsAgain`,
+  `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
+  the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not compile
+  (`TestEqualsDoesNotCompile`).
+- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**: the canonical text; an error
+  for the zero value; a read to the default length, 1,024, judged before the octets are copied, so
+  that a media type of a raised limit is written and refused, and its field is a string; the
+  receiver left as it was by a refusal; nothing kept of the octets; and U+FFFD, which
+  `encoding/json` makes of a lone surrogate or an octet that is no UTF-8, refused
+  (`TestJSONOfAField`, `TestJSONOfAMapValue`, `TestJSONOfTheZeroValue`, `TestJSONNull`,
+  `TestUnmarshalTextRefusalsLeaveTheReceiver`, `TestUnmarshalTextReadsToTheDefault`,
+  `TestUnmarshalTextJudgesTheLengthBeforeItCopies`, `TestUnmarshalTextOfALongTextReadsNoneOfIt`,
+  `TestUnmarshalTextKeepsNothing`, `TestJSONOfWhatIsNoUnicode`, `TestUnmarshalTextOfANonString`).
+  `encoding/json/v2`, from Go 1.27, answers otherwise in three places (`TestJSONV2`).
+- **A value is immutable and holds none of the text it was read from**
+  (`TestAMediaTypeNeverChanges`, `TestAMediaTypeHoldsNoPartOfTheText`). The zero value is no media
+  type and answers each question with nothing (`TestZeroValues`).
+- **A read allocates only what it answers.** `Valid` allocates nothing, and nothing for a text
+  refused for any reason, any option or any length (`TestNoReadAllocatesWhereItNeedNot`,
+  `TestValidOfARefusalAllocatesNothing`); a read makes the canonical text once, the parameters once
+  and a string for each value that holds a quote or a backslash, and a refusal its error alone
+  (`TestNoReadAllocatesWhereItNeedNot`, `TestTheBytesThatAReadMakes`). The length that the scan
+  finds for the canonical text is the length that `build` writes, for random texts and for each
+  quoted value that adds or drops a quote or a backslash
+  (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).
+- **A message is compared whole**, and quotes none of the text (`TestMessages`,
+  `TestConstraintMessages`, and of a reason and a constraint that are not known,
+  `TestMessagesOfWhatIsNotKnown`). **No error holds the text or a media type**
+  (`TestErrorsHoldNoText`).
+  A refusal is the `*MediaTypeSyntaxError` or the `*MediaTypeConstraintError` itself, never wrapped
+  (`TestErrorsAreFoundByType`).
+- **The reasons and the constraints are named as the suite names them**
+  (`TestTheNamesAreTheSuites`).
+- **A name is judged by characters as the contract counts them**: 126 letters and an `é` is refused
+  for the `é`, in text and in octets, and the octets 80 to BF count nothing
+  (`TestANameOf126LettersAndACharacterBeyondASCII`).
+- **`Parameter` finds a name without ASCII case and by no other folding** (the Kelvin sign is no
+  `k`), and **`Suffix` is the text after the last `+`**, empty where the subtype ends in one
+  (`TestParameterByName`, `TestSuffix`).
+- **A read of part of a larger text** answers as the part alone does, with its length and an index
+  from its start (`TestARangeOfALargerText`).
+- **What the README says of `mime.ParseMediaType` is run**, each claim by a test, and the counts
+  over the suite are asserted (`TestWhatMimeTakesThatWeRefuse`, `TestWhatMimeRefusesThatWeTake`,
+  `TestWhatMimeReadsOtherwise`, `TestHowMimeAnswersTheSuite`).
+- **The public surface is what `docs/surface.md` lists, and each name is documented**
+  (`TestThePublicSurface`), by kind as well (`TestTheKindOfEachName`). **There is no dependency**
+  (`TestNoDependency`).
+- **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
+- **No literal control character, and no prose line past 100 columns**
+  (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
