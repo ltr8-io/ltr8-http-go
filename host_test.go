@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // What the README says of the standard library's mime.ParseMediaType is run here, each claim by a

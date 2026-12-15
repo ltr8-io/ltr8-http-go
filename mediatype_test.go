@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 func mustParse(t testing.TB, text string) httpfield.MediaType {
@@ -296,10 +296,10 @@ func TestEqualsDoesNotCompile(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod": "module probe\n\ngo 1.26.0\n\nrequire github.com/ltr8-io/ltr8-http-go v0.0.0\n\nreplace github.com/ltr8-io/ltr8-http-go => " + root + "\n",
+		"go.mod": "module probe\n\ngo 1.26.0\n\nrequire ltr8.io/http v0.0.0\n\nreplace ltr8.io/http => " + root + "\n",
 		"main.go": `package main
 
-import httpfield "github.com/ltr8-io/ltr8-http-go"
+import httpfield "ltr8.io/http"
 
 func main() {
 	a, _ := httpfield.ParseMediaType("a/b")
@@ -309,7 +309,7 @@ func main() {
 `,
 		"fine/main.go": `package main
 
-import httpfield "github.com/ltr8-io/ltr8-http-go"
+import httpfield "ltr8.io/http"
 
 func main() {
 	a, _ := httpfield.ParseMediaType("a/b")

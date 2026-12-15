@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // sink keeps a read that the compiler would otherwise take out.

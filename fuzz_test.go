@@ -3,7 +3,7 @@ package httpfield_test
 import (
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // FuzzRead asks every read of any bytes, under options made of the bytes of the fuzzer too, and

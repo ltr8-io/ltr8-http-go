@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // Each reason has a text that is refused for it, and its message is compared whole. The text is

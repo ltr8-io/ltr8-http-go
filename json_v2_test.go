@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // encoding/json/v2 answers otherwise than encoding/json, in three places that the README names.
