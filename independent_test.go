@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 // This file is a second reading of a media type, written from the hub's contract and the RFCs'

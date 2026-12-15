@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	httpfield "github.com/ltr8-io/ltr8-http-go"
+	httpfield "ltr8.io/http"
 )
 
 func Example() {

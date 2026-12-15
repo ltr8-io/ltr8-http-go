@@ -21,12 +21,12 @@ Nothing is released yet.
 
 ## Use
 
-The package's name is `httpfield`, and its import path ends in `ltr8-http-go`, so the import names
-it. The name is not `http`, since a caller imports `net/http` too, and each name in the package says
+The package's name is `httpfield`, and its import path ends in `http`, so the import names it. The
+name is not `http`, since a caller imports `net/http` too, and each name in the package says
 `MediaType`, since the fields of other kinds are to join it:
 
 ```
-import httpfield "github.com/ltr8-io/ltr8-http-go"
+import httpfield "ltr8.io/http"
 ```
 
 A read gives a `MediaType` and an error. Beside an error the value is the zero `MediaType`, which is

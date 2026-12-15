@@ -1,3 +1,3 @@
-module github.com/ltr8-io/ltr8-http-go
+module ltr8.io/http
 
 go 1.26.0
