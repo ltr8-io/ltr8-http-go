@@ -1,6 +1,10 @@
 package httpfield
 
-import "hash/maphash"
+import (
+	"hash/maphash"
+
+	"ltr8.io/unicode-units"
+)
 
 // The classes of a byte, each a bit. They are built from the RFCs' lists of characters, and
 // TestEveryByteIsClassifiedAsTheRFCsSay holds each row.
@@ -47,8 +51,11 @@ var class = func() (c [256]uint8) {
 const (
 	// maxName is the characters that a restricted-name holds, RFC 6838 section 4.2.
 	maxName = 127
-	// scanLimit is the longest text that a scan reads: the greatest MaxLength. The table of names
-	// holds an offset in 16 bits.
+	// scanLimit is the greatest MaxLength, 8,192 code points. A name starts only after octets that
+	// the scan has accepted, and it accepts no character beyond ASCII before a name: each octet
+	// before a name is ASCII, so one code point. A name starts at an offset no greater than the
+	// text's code points, at most 8,192, though the text may hold up to four times as many octets.
+	// The table of names holds an offset in 16 bits, and 8,192 is far within it.
 	scanLimit = 8192
 )
 
@@ -119,18 +126,10 @@ func scanName(text string, from, to int, length, character MediaTypeReason) (Med
 	if from == to {
 		return length, from
 	}
-	// A name of at most 127 octets has at most 127 characters, so only a longer one is counted. An
-	// octet from 0x80 to 0xBF begins no character, whether or not the text is UTF-8.
-	if to-from > maxName {
-		n := 0
-		for i := from; i < to; i++ {
-			if text[i]&0xc0 != 0x80 {
-				n++
-				if n > maxName {
-					return length, from
-				}
-			}
-		}
+	// A name of at most 127 octets has at most 127 code points, so only a longer one is counted, by
+	// ltr8-unicode-units: each ill-formed subpart is one, whether or not the text is UTF-8.
+	if to-from > maxName && units.LongerThanCodePoints(text[from:to], maxName) {
+		return length, from
 	}
 	if class[text[from]]&cNameFirst == 0 {
 		return character, from
@@ -152,9 +151,6 @@ func isOWS(b byte) bool { return b == ' ' || b == '\t' }
 // it is zero when the scan starts.
 func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index int) {
 	n := len(text)
-	if n > scanLimit {
-		panic("httpfield: a text past the greatest length is scanned")
-	}
 	slash := -1
 	for i := 0; i < n; i++ {
 		if text[i] == '/' {
@@ -273,6 +269,9 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 		for slot := uint32(slotOf(text[start:start+nameLen])) & mask; ; slot = (slot + 1) & mask {
 			held := table[slot]
 			if held == 0 {
+				if start >= scanLimit {
+					panic("httpfield: a name starts past the greatest length")
+				}
 				table[slot] = uint16(start + 1)
 				break
 			}
@@ -287,9 +286,10 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 }
 
 // judge scans text on a table that stands in this call's frame, of the least size that the text
-// can fill by under a quarter: at most 31 names of 128, 214 of 1,024 and 1,648 of 8,192. Each size
-// is a function of its own, so that a short text pays for a short table to clear, and none of them
-// leaves the stack.
+// can fill by under a quarter: at most 31 names of 128, 214 of 1,024 and 1,648 of 8,192. A text of
+// more than 8,192 octets holds a character beyond ASCII, which the scan refuses before it stores a
+// name that starts after it, so the largest table serves it. Each size is a function of its own, so
+// that a short text pays for a short table to clear, and none of them leaves the stack.
 func judge(text string) (shape, MediaTypeReason, int) {
 	switch n := len(text); {
 	case n <= 128:

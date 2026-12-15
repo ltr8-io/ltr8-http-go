@@ -69,9 +69,9 @@ func TestConstraintMessages(t *testing.T) {
 		message string
 	}{
 		{httpfield.MediaTypeParserOptions{MinLength: one}, "a/b", httpfield.MediaTypeConstraintMinLength,
-			"httpfield: the text is shorter than MinLength"},
+			"httpfield: the text is shorter than MinLength, which is 8 code points"},
 		{httpfield.MediaTypeParserOptions{MaxLength: two}, "a/b", httpfield.MediaTypeConstraintMaxLength,
-			"httpfield: the text is longer than MaxLength"},
+			"httpfield: the text is longer than MaxLength, which is 2 code points"},
 		{httpfield.MediaTypeParserOptions{AllowParameters: no}, "a/b;c=d", httpfield.MediaTypeConstraintAllowParameters,
 			"httpfield: the media type holds a parameter, and AllowParameters is false"},
 		{httpfield.MediaTypeParserOptions{Types: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintTypes,
@@ -118,6 +118,72 @@ func TestErrorsHoldNoText(t *testing.T) {
 	_, err = parser.Parse("text/SECRET;q=SECRET")
 	if got := fmtAll(err); strings.Contains(got, "SECRET") || !strings.Contains(got, "Types") {
 		t.Errorf("the refusal printed: %s", got)
+	}
+}
+
+// No path of a refusal shows any of the text: not a character, not the name of one by its code
+// point, not an octet. Each reason and each constraint is reached by the function, by a parser and
+// by UnmarshalText, over texts that hold a marker and a character beyond ASCII, and what is
+// printed of the error whole by each verb holds neither.
+func TestNoPathOfARefusalShowsTheText(t *testing.T) {
+	const secret = "SECRETx"
+	texts := map[string]string{
+		"NO_SLASH": secret, "MEDIA_RANGE": secret + "/*", "TYPE_LENGTH": "/" + secret,
+		"TYPE_CHARACTER": secret + "\u00e9/b", "SUBTYPE_LENGTH": secret + "/",
+		"SUBTYPE_CHARACTER": secret + "/b\u00e9", "TRAILING_WHITESPACE": secret + "/b \t",
+		"SEPARATOR": secret + "/b c", "PARAMETER_NAME": secret + "/b;c",
+		"UNCLOSED_QUOTE": secret + "/b;c=\"d", "QUOTED_PAIR": secret + "/b;c=\"\\\x01\"",
+		"QUOTED_CHARACTER": secret + "/b;c=\"\u00e9\"", "NO_VALUE": secret + "/b;c=;",
+		"DUPLICATE_PARAMETER": secret + "/b;c=1;C=2",
+	}
+	if len(texts) != len(mediaTypeReasons) {
+		t.Fatalf("%d texts for %d reasons", len(texts), len(mediaTypeReasons))
+	}
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+		MaxLength: new(8192), MinLength: new(2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(what string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Errorf("%s: no refusal", what)
+			return
+		}
+		got := fmtAll(err)
+		for _, held := range []string{"SECRET", "\u00e9", "U+", "\xc3"} {
+			if strings.Contains(got, held) {
+				t.Errorf("%s: the refusal shows %q: %s", what, held, got)
+			}
+		}
+	}
+	for reason, text := range texts {
+		_, err := httpfield.ParseMediaType(text)
+		check(reason+", the function", err)
+		_, err = parser.Parse(text)
+		check(reason+", a parser", err)
+		var m httpfield.MediaType
+		check(reason+", UnmarshalText", m.UnmarshalText([]byte(text)))
+	}
+	long := secret + "/" + strings.Repeat("\u00e9", 1100)
+	_, err = httpfield.ParseMediaType(long)
+	check("past the default", err)
+	var m httpfield.MediaType
+	check("past the default, UnmarshalText", m.UnmarshalText([]byte(long)))
+	short, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = short.Parse(secret + "/\u00e9")
+	check("below the least", err)
+	options, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+		Types: []string{"image"}, Suffixes: []string{"json"}, AllowParameters: new(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{secret + "/b", "image/" + secret, "image/a+json;" + secret + "=\u00e9"} {
+		_, err = options.Parse(text)
+		check("an option, "+text[:3], err)
 	}
 }
 

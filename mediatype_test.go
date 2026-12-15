@@ -1,6 +1,7 @@
 package httpfield_test
 
 import (
+	"fmt"
 	"iter"
 	"os"
 	"os/exec"
@@ -167,7 +168,10 @@ func TestANameOf126LettersAndACharacterBeyondASCII(t *testing.T) {
 		{"a type of 127 letters and an e acute", letters + "a\u00e9/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a subtype of 127 letters and an e acute", "a/" + letters + "a\u00e9", httpfield.MediaTypeReasonSubtypeLength, 2},
 		{"a type of 128 letters", letters + "aa/b", httpfield.MediaTypeReasonTypeLength, 0},
-		{"a type of 127 letters and the octet BF", letters + "a\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 127},
+		{"a type of 127 letters and the octet BF, a 128th code point", letters + "a\xbf/b", httpfield.MediaTypeReasonTypeLength, 0},
+		{"a type of 126 letters and the octet BF", letters + "\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 126},
+		{"a type of 126 letters and a truncated E2 82, one subpart", letters + "\xe2\x82/b", httpfield.MediaTypeReasonTypeCharacter, 126},
+		{"a type of 126 letters and E2 82 41, one subpart and a letter", letters + "\xe2\x82A/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a type of 127 letters and the octet FF", letters + "a\xff/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a type of 126 letters and the octet FF", letters + "\xff/b", httpfield.MediaTypeReasonTypeCharacter, 126},
 		{"a type of the octet BF alone", "\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 0},
@@ -454,6 +458,45 @@ func TestALongNameThatRepeatsInCapitals(t *testing.T) {
 			if _, err := parser.Parse(other); err != nil {
 				t.Errorf("%d octets: %v", n, err)
 			}
+		}
+	}
+}
+
+// A text of at most 8,192 code points may be of 32,768 octets. Each holds a character beyond ASCII,
+// which no part of a media type admits and which the scan refuses. A name starts only after octets
+// that the scan has accepted, and those are ASCII, one code point each, so no name starts past
+// 8,192 and the table's 16-bit places hold.
+func TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII(t *testing.T) {
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var head strings.Builder
+	head.WriteString("a/b")
+	for i := 0; head.Len() < 8000; i++ {
+		fmt.Fprintf(&head, ";n%d=v", i)
+	}
+	for _, tc := range []struct {
+		name, tail string
+		reason     httpfield.MediaTypeReason
+		at         int
+	}{
+		{"a value of emoji", ";x=" + strings.Repeat("\U0001f600", 100), httpfield.MediaTypeReasonNoValue, 3},
+		{"a name of emoji", ";" + strings.Repeat("\U0001f600", 100) + "=v", httpfield.MediaTypeReasonParameterName, 1},
+		{"a quoted value of emoji", ";x=\"" + strings.Repeat("\U0001f600", 100) + "\"", httpfield.MediaTypeReasonQuotedCharacter, 4},
+		{"ill-formed octets", ";x=" + strings.Repeat("\xf0\x9f\x98", 100), httpfield.MediaTypeReasonNoValue, 3},
+	} {
+		text := head.String() + tc.tail
+		if len(text) <= 8192 {
+			t.Fatalf("%s: %d octets", tc.name, len(text))
+		}
+		_, err := parser.Parse(text)
+		refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
+		if !ok || refusal.Reason != tc.reason || refusal.Index != head.Len()+tc.at {
+			t.Errorf("%s: %v, want %s at %d", tc.name, err, tc.reason, head.Len()+tc.at)
+		}
+		if parser.Valid(text) {
+			t.Errorf("%s: Valid", tc.name)
 		}
 	}
 }

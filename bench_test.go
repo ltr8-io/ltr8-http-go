@@ -184,12 +184,53 @@ func BenchmarkRefusal(b *testing.B) {
 				}
 			})
 		}
-		over := strings.Repeat("a", max+1)
-		b.Run(fmt.Sprintf("%d/a text past the maximum", max), func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				sinkMediaType, sinkError = parser.Parse(over)
+		// A text past the maximum is refused for its length. Its octets settle that where they are
+		// more than four times the maximum, and else the text is counted, to the maximum and one
+		// more, so a text of characters of more octets costs more than one of ASCII.
+		for _, tc := range []struct {
+			name string
+			text string
+		}{
+			{"a text of ASCII past the maximum", strings.Repeat("a", max+1)},
+			{"a text of 2-octet characters past the maximum", strings.Repeat("\u00e9", max+1)},
+			{"a text of 3-octet characters past the maximum", strings.Repeat("\u20ac", max+1)},
+			{"a text of 4-octet characters past the maximum, settled by its octets", strings.Repeat("\U0001f600", max+1)},
+		} {
+			_, err := parser.Parse(tc.text)
+			if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
+				b.Fatalf("%s: %v", tc.name, err)
 			}
-		})
+			b.Run(fmt.Sprintf("%d/%s", max, tc.name), func(b *testing.B) {
+				b.SetBytes(int64(len(tc.text)))
+				b.ReportAllocs()
+				for b.Loop() {
+					sinkMediaType, sinkError = parser.Parse(tc.text)
+				}
+			})
+		}
+		// A text of the most code points the maximum admits, and the most octets: refused after the
+		// count for its form, since it has no "/" or holds a character beyond ASCII.
+		for _, tc := range []struct {
+			name   string
+			text   string
+			reason httpfield.MediaTypeReason
+		}{
+			{"a text of 4-octet characters at the maximum, with no slash", strings.Repeat("\U0001f600", max), httpfield.MediaTypeReasonNoSlash},
+			{"a text of 3-octet characters at the maximum, with no slash", strings.Repeat("\u20ac", max), httpfield.MediaTypeReasonNoSlash},
+			{"a text of 4-octet characters at the maximum, in a quote", "a/b;x=\"" + strings.Repeat("\U0001f600", max-7), httpfield.MediaTypeReasonQuotedCharacter},
+		} {
+			_, err := parser.Parse(tc.text)
+			refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
+			if !ok || refusal.Reason != tc.reason {
+				b.Fatalf("%s: %v, want %s", tc.name, err, tc.reason)
+			}
+			b.Run(fmt.Sprintf("%d/%s", max, tc.name), func(b *testing.B) {
+				b.SetBytes(int64(len(tc.text)))
+				b.ReportAllocs()
+				for b.Loop() {
+					sinkMediaType, sinkError = parser.Parse(tc.text)
+				}
+			})
+		}
 	}
 }

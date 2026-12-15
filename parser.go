@@ -3,11 +3,13 @@ package httpfield
 import (
 	"fmt"
 	"strings"
+
+	"ltr8.io/unicode-units"
 )
 
 const (
-	// The default and the greatest maximum length, in octets of the text. They are the library's,
-	// and no standard's: RFC 9110 bounds no field value, and RFC 6838 only a name.
+	// The default and the greatest maximum length, in code points of the text. They are the
+	// library's, and no standard's: RFC 9110 bounds no field value, and RFC 6838 only a name.
 	defaultMaxLength = 1024
 	maxLengthBound   = 8 * defaultMaxLength
 )
@@ -15,10 +17,11 @@ const (
 // A MediaTypeParserOptions holds the options of a [MediaTypeParser]. An option is unset where it
 // is nil, since 0 and false are values a caller sets.
 type MediaTypeParserOptions struct {
-	// MinLength admits a text of at least this many octets, 0 or more. Unset admits any length.
+	// MinLength admits a text of at least this many code points, 0 or more. Unset admits any
+	// length.
 	MinLength *int
-	// MaxLength admits a text of at most this many octets, 1 to 8,192. Unset is 1,024. A text is
-	// judged by its length before any of it is read.
+	// MaxLength admits a text of at most this many code points, 1 to 8,192. Unset is 1,024. A text
+	// is judged by its length before any of it is read. Each ill-formed subpart of UTF-8 is one.
 	MaxLength *int
 	// AllowParameters, where false, admits a media type with no parameter alone. A text such as
 	// "text/plain;" holds none. Unset is true.
@@ -37,8 +40,8 @@ type MediaTypeParserOptions struct {
 // that made it. It changes nothing that a read uses, so any number of goroutines may use one.
 //
 // The zero MediaTypeParser is the one that [NewMediaTypeParser] makes of no option: it reads any
-// media type of at most 1,024 octets. It is also the value beside the error of options that make
-// no parser, so a caller who ignores that error has no option at all.
+// media type of at most 1,024 code points. It is also the value beside the error of options that
+// make no parser, so a caller who ignores that error has no option at all.
 type MediaTypeParser struct {
 	min, max int // max is 0 where it is unset, which no caller can set.
 	noParams bool
@@ -57,7 +60,7 @@ type MediaTypeParser struct {
 //
 // The parser keeps its own copy of the lists, so that a caller who changes a list afterwards
 // changes nothing. The MediaTypeParser beside an error is the zero one, which admits every media
-// type up to 1,024 octets, so the error is never to be ignored.
+// type up to 1,024 code points, so the error is never to be ignored.
 func NewMediaTypeParser(options MediaTypeParserOptions) (MediaTypeParser, error) {
 	var p MediaTypeParser
 	if m := options.MinLength; m != nil {
@@ -132,8 +135,8 @@ var plain MediaTypeParser
 // subtype runs to the first ";", space, tab or the end. Parameters are
 // *( OWS ";" OWS [ parameter ] ), so an empty one is read and ignored, and a parameter's value is
 // a token or a quoted string without obs-text. A parameter named twice, a media range such as
-// "*/*" and a text of more than 1,024 octets are refused. [NewMediaTypeParser] raises the length
-// to 8,192, and sets other options.
+// "*/*" and a text of more than 1,024 code points are refused. [NewMediaTypeParser] raises the
+// length to 8,192, and sets other options.
 //
 // A refusal is a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and the value beside it
 // is the zero MediaType. The text is read as the octets that it holds, whether or not they are
@@ -151,15 +154,18 @@ func (p MediaTypeParser) maxLength() int {
 	return p.max
 }
 
-// length judges the length of a text, which reads none of its bytes.
-func (p MediaTypeParser) length(text string) (MediaTypeConstraint, bool) {
+// length judges the length of a text in code points, by ltr8-unicode-units, which reads no more of
+// the text than the answer needs: a text that its octets settle is not read. Each ill-formed
+// subpart of UTF-8 is one code point.
+// It answers the option broken, the limit in code points that the option set, and whether one is.
+func (p MediaTypeParser) length(text string) (MediaTypeConstraint, int, bool) {
 	switch {
-	case len(text) < p.min:
-		return MediaTypeConstraintMinLength, true
-	case len(text) > p.maxLength():
-		return MediaTypeConstraintMaxLength, true
+	case p.min > 0 && units.ShorterThanCodePoints(text, int64(p.min)):
+		return MediaTypeConstraintMinLength, p.min, true
+	case units.LongerThanCodePoints(text, int64(p.maxLength())):
+		return MediaTypeConstraintMaxLength, p.maxLength(), true
 	}
-	return "", false
+	return "", 0, false
 }
 
 // Parse reads text as [ParseMediaType] does, under the options. A text whose length breaks one is
@@ -168,8 +174,8 @@ func (p MediaTypeParser) length(text string) (MediaTypeConstraint, bool) {
 // refuses is refused with a [*MediaTypeConstraintError], in the order AllowParameters, Types and
 // Suffixes. The value beside an error is the zero one.
 func (p MediaTypeParser) Parse(text string) (MediaType, error) {
-	if c, bad := p.length(text); bad {
-		return MediaType{}, &MediaTypeConstraintError{Constraint: c}
+	if c, limit, bad := p.length(text); bad {
+		return MediaType{}, &MediaTypeConstraintError{Constraint: c, limit: limit}
 	}
 	sh, reason, index := judge(text)
 	if reason != "" {
@@ -184,7 +190,7 @@ func (p MediaTypeParser) Parse(text string) (MediaType, error) {
 // Valid reports whether [MediaTypeParser.Parse] reads text. It makes nothing and allocates nothing,
 // for a text that is refused as for one that is read.
 func (p MediaTypeParser) Valid(text string) bool {
-	if _, bad := p.length(text); bad {
+	if _, _, bad := p.length(text); bad {
 		return false
 	}
 	sh, reason, _ := judge(text)

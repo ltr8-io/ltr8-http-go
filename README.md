@@ -97,13 +97,13 @@ is.
 
 - `MarshalText` gives the canonical text. It refuses the zero `MediaType`, which is no media type,
   and so a field that may hold none is `omitzero`, or a pointer.
-- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 octets. It
-  judges the length before it copies or reads any octet. A refusal is the same
+- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 code
+  points. It judges the length before it copies any octet. A refusal is the same
   `*MediaTypeSyntaxError` or `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON
   `null` is no text, and `encoding/json` leaves the field as it was without calling it. It keeps
   nothing of the octets it is given.
-- **A media type of more than 1,024 octets, which a parser with a raised `MaxLength` can read, is
-  written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
+- **A media type of more than 1,024 code points, which a parser with a raised `MaxLength` can
+  read, is written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
   developer's explicit choice, and decoding a stranger's text makes none. A field that may hold one
   is a `string`, which that parser reads. The same goes for a field that takes text from a stranger
   under a lower limit.
@@ -171,9 +171,10 @@ name that repeats an earlier one being found after its own value and before what
 
 A minor version may add a reason; a caller that matches every reason keeps a default arm.
 
-A character beyond ASCII is counted as characters only to judge a name's length: an octet from 0x80
-to 0xBF counts nothing, and any other octet counts one, whether or not the octets are UTF-8. An
-index is that of the first octet of the character refused.
+A character beyond ASCII is counted as characters only to judge a name's length, and a text's, by
+ltr8-unicode-units: a well-formed character is one code point, and each maximal subpart of an
+ill-formed sequence is one (Unicode section 3.9), whether or not the octets are UTF-8. An index is
+that of the first octet of the character refused.
 
 The message of an error says what is wrong and where, and **quotes none of the text**. The error
 holds no text, and no media type, so it is safe to log:
@@ -187,7 +188,7 @@ _, err = httpfield.ParseMediaType("text/" + strings.Repeat("a", 1024))
 fmt.Println(err)
 // Output:
 // PARAMETER_NAME 17
-// httpfield: the text is longer than MaxLength
+// httpfield: the text is longer than MaxLength, which is 1024 code points
 ```
 
 `ValidMediaType(text)` answers whether the text is read, and allocates nothing, for a text refused
@@ -201,8 +202,8 @@ admit nothing:
 
 | Option | Admits | Unset |
 |---|---|---|
-| `MinLength`, a `*int` | a text of at least this many octets, 0 or more | any length |
-| `MaxLength`, a `*int` | a text of at most this many octets, 1 to 8,192 | 1,024 |
+| `MinLength`, a `*int` | a text of at least this many code points, 0 or more | any length |
+| `MaxLength`, a `*int` | a text of at most this many code points, 1 to 8,192 | 1,024 |
 | `AllowParameters`, a `*bool` | where false, a media type with no parameter; `text/plain;` has none | true |
 | `Types`, a `[]string` | a media type whose type is one of the names, compared without ASCII case | any type |
 | `Suffixes`, a `[]string` | a subtype that is one of the names or ends in `+` and one of them, without case | any subtype |
@@ -216,12 +217,12 @@ admits once.
 
 The parser keeps its own copy of the lists, and changing a list afterwards changes nothing. **The
 parser beside an error of options is the zero `MediaTypeParser`**, which is also what
-`NewMediaTypeParser` makes of no option: it reads any media type of up to 1,024 octets. A caller who
-ignores the error has no option at all.
+`NewMediaTypeParser` makes of no option: it reads any media type of up to 1,024
+code points. A caller who ignores the error has no option at all.
 
-The length is the octets of the text as it is written, whitespace and quoting included, and is
-judged before any octet of the text is read: a text that is too long is refused for that, whatever
-else is wrong with it, with a `*MediaTypeConstraintError` that names `MinLength` or `MaxLength`.
+The length is the code points of the text as it is written, whitespace and quoting included, and is
+judged before the text is parsed: a text that is too long is refused for that, whatever else is
+wrong with it, with a `*MediaTypeConstraintError` that names `MinLength` or `MaxLength`.
 The default is 1,024, and a caller raises it to 8,192 at most. The limits are the library's and no
 standard's: RFC 9110 bounds no field value, and RFC 6838 only a name. A longer text takes a parser
 of one's own.
@@ -315,32 +316,50 @@ the call alone. The text is read to its end, and the answer is formatted after t
 
 | Call | Text | Time | Allocations |
 |---|---|---:|---|
-| `ParseMediaType` | `text/html`, 9 octets | 48 ns | the 16 B of the text, once |
-| `ParseMediaType` | `application/json`, 16 octets | 62 ns | the 16 B of the text, once |
-| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 148 ns | 64 B, 3 times |
-| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 221 ns | 112 B, twice |
-| `ValidMediaType` | the four above | 22 to 94 ns | none |
-| `Parse` | 1,023 octets of 204 parameters, in name order | 7.1 us | 7,808 B, twice |
-| `Parse` | 1,023 octets of 204 parameters, in random order | 12.1 us | 7,808 B, twice |
-| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.0 us | 7,936 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in name order | 53 us | 57,344 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in random order | 105 us | 57,344 B, twice |
-| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 114 to 120 us | 65,536 B, twice |
-| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 82 us | 48,232 B, 911 times |
-| `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.7 us | none |
-| `Valid` | 8,192 octets of 1,648 parameters | 19.3 to 19.6 us | none |
-| a text refused at its last octet, whatever the reason | 1,024 octets | 2.3 us | the 24 B of the error |
-| a text refused at its last octet, whatever the reason | 8,192 octets | 16.6 us | the 24 B of the error |
-| a text with no `/` | 8,192 octets | 2.5 us | the 24 B of the error |
-| any text refused for its length | any | 11 ns | the 16 B of the error |
+| `ParseMediaType` | `text/html`, 9 octets | 47 ns | the 16 B of the text, once |
+| `ParseMediaType` | `application/json`, 16 octets | 60 ns | the 16 B of the text, once |
+| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 155 ns | 64 B, 3 times |
+| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 227 ns | 112 B, twice |
+| `ValidMediaType` | the four above | 21 to 92 ns | none |
+| `Parse` | 1,023 octets of 204 parameters, in name order | 7.4 to 7.7 us | 7,808 B, twice |
+| `Parse` | 1,023 octets of 204 parameters, in random order | 12.6 to 13.0 us | 7,808 B, twice |
+| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.1 to 13.7 us | 7,936 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in name order | 55 to 56 us | 57,344 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in random order | 109 to 113 us | 57,344 B, twice |
+| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 116 to 125 us | 65,536 B, twice |
+| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 84 us | 48,232 B, 911 times |
+| `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.9 us | none |
+| `Valid` | 8,192 octets of 1,648 parameters | 20.1 to 20.4 us | none |
+| a text refused at its last octet, whatever the reason | 1,024 octets | 2.4 to 2.5 us | the 24 B of the error |
+| a text refused at its last octet, whatever the reason | 8,192 octets | 17.2 to 17.6 us | the 24 B of the error |
+| a text with no `/` | 8,192 octets | 2.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of ASCII | 0.59 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of ASCII | 4.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of 2 octets | 2.6 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of 2 octets | 20.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of 3 octets | 4.3 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of 3 octets | 34 us | the 24 B of the error |
+| a text refused for its length, which its octets settle | 1,025 or 8,193 characters of 4 octets | 14 ns | the 24 B of the error |
+| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 1,024 characters, 4,096 octets | 7.6 us | the 24 B of the error |
+| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 8,192 characters, 32,768 octets | 59 us | the 24 B of the error |
+| a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 41 us | the 24 B of the error |
+| a text of 4-octet characters in a quote, at the maximum | 8,192 characters, 32,768 octets | 50 us | the 24 B of the error |
 
-The time of a read is the judging and then the building. Judging costs about 2.3 us for 1,024
-octets of parameters and 16.6 us for 8,192, since each name is hashed and found in the table.
-Building sorts the parameters, so a text of parameters out of order costs more than the same in
-order: 8,192 octets are 7.5 times 1,024 in order, and 8.7 times in random order, not eight times,
-since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204. The dearest
-refusal costs what judging the text costs, since a text is judged to its end. A text refused for
-its length is not read.
+The time of a read is the count of the text's code points, then the judging, then the building.
+Counting 1,024 octets of ASCII costs about 0.6 us, and 8,192 costs 4.6 us. Judging costs about 1.9
+us for 1,024 octets of parameters and 12.8 us for 8,192, since each name is hashed and found in the
+table. Building sorts the parameters, so a text of parameters out of order costs more than the same
+in order: 8,192 octets are 7.4 times 1,024 in order, and 8.7 times in random order, not eight
+times, since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204.
+
+A text refused for its length is counted and not scanned. It is not read at all where its octets
+settle the answer: a text of more than four times the maximum in octets, since a code point is at
+most four of them, and a text of fewer octets than the least. A text between is read by the count,
+at about 1.7 GB/s for ASCII and 0.7 to 0.8 GB/s for characters of two or three octets, so it costs
+more than the refusal of one of the same octets in ASCII. The dearest refusal found is a text of
+the most code points that the maximum admits, in characters of four octets, which the count reads
+whole and the scan then refuses for its form: 59 us at the upper bound, against 17 us for a text of
+ASCII refused at its last octet.
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
 stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,
@@ -363,7 +382,11 @@ between the quotes as it is written, and not by the value it reads to: 4,000 cha
 
 ## Requirements
 
-Go 1.26 or later, and nothing else: the package uses the standard library alone.
+Go 1.26 or later. The package uses the standard library and one module of the ltr8 family,
+[`ltr8.io/unicode-units`](https://github.com/ltr8-io/ltr8-unicode-units-go) v1.0.0, which counts a
+text's code points against a limit. That module has no dependency of its own. A build of this
+module sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so that Go reads the module's `go-import`
+tag and clones it from GitHub, and asks no proxy about it.
 
 ## Building
 

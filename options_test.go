@@ -1,6 +1,7 @@
 package httpfield_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -311,3 +312,94 @@ func TestTheParserBesideARefusalIsTheZeroOne(t *testing.T) {
 		}
 	}
 }
+
+// A length is of code points, at the limit, one under and one over, whatever the width of a
+// character: two, three and four octets, and each maximal subpart of ill-formed UTF-8, which is one
+// code point though it is of one to three octets. A count of octets, or of each bad octet as one,
+// is out by the end of the first few characters. The text is counted by points, written from
+// Table 3-7 of the Unicode Standard, and so no figure here is the library's own. A MaxLength
+// refuses a text above it and a MinLength one below, and a text at the limit is refused for no
+// length.
+func TestALengthIsOfCodePointsAtTheLimitAndOneEitherSide(t *testing.T) {
+	units := []struct{ name, text string }{
+		{"a letter, 1 octet", "x"},
+		{"e acute, 2 octets", "\u00e9"},
+		{"euro sign, 3 octets", "\u20ac"},
+		{"an emoji, 4 octets", "\U0001f600"},
+		{"E2 82, a truncated 3-octet character", "\xe2\x82"},
+		{"F0 9F 98, a truncated 4-octet character", "\xf0\x9f\x98"},
+		{"F0 9F, a truncated 4-octet character", "\xf0\x9f"},
+		{"C3, a truncated 2-octet character", "\xc3"},
+		{"80, a lone continuation octet", "\x80"},
+		{"FF, an octet that no character holds", "\xff"},
+	}
+	for _, limit := range []int{16, 64, 1024} {
+		largest, smallest, upper := limit, limit, 8192
+		maxParser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: &largest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		minParser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: &smallest, MaxLength: &upper})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, unit := range units {
+			if points(unit.text) != 1 {
+				t.Fatalf("%s: the second reading counts %d", unit.name, points(unit.text))
+			}
+			for _, count := range []int{limit - 1, limit, limit + 1} {
+				// The head is of 7 code points and the tail of 3, so the units fill the rest.
+				text := "a/b;c=\"" + strings.Repeat(unit.text, count-10) + "xxx"
+				if points(text) != count {
+					t.Fatalf("%s: %d code points, want %d", unit.name, points(text), count)
+				}
+				name := fmt.Sprintf("%s, %d of %d", unit.name, count, limit)
+
+				_, err := maxParser.Parse(text)
+				constraint, over := err.(*httpfield.MediaTypeConstraintError)
+				if over != (count > limit) || over && constraint.Constraint != httpfield.MediaTypeConstraintMaxLength {
+					t.Errorf("MaxLength, %s: %v", name, err)
+				}
+				if maxParser.Valid(text) {
+					t.Errorf("MaxLength, %s: Valid answers true of a text that is no media type", name)
+				}
+				if _, short := minParser.Parse(text); short != nil {
+					constraint, isConstraint := short.(*httpfield.MediaTypeConstraintError)
+					if isConstraint != (count < limit) || isConstraint && constraint.Constraint != httpfield.MediaTypeConstraintMinLength {
+						t.Errorf("MinLength, %s: %v", name, short)
+					}
+				} else {
+					t.Errorf("MinLength, %s: read", name)
+				}
+			}
+		}
+	}
+}
+
+// A length refusal's message states the limit, in code points, and no more than that: the limit is
+// of the option, or the default, and the count of the text is not stated.
+func TestALengthRefusalStatesTheLimit(t *testing.T) {
+	five, nine := 5, 9
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: &five, MaxLength: &nine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"MaxLength", refusalOf(parser.Parse("a/bcdefghi")), "httpfield: the text is longer than MaxLength, which is 9 code points"},
+		{"MinLength", refusalOf(parser.Parse("a/bc")), "httpfield: the text is shorter than MinLength, which is 5 code points"},
+		{"the default", refusalOf(httpfield.ParseMediaType("a/" + strings.Repeat("\U0001f600", 1023))),
+			"httpfield: the text is longer than MaxLength, which is 1024 code points"},
+		{"UnmarshalText", new(httpfield.MediaType).UnmarshalText([]byte("a/" + strings.Repeat("b", 1023))),
+			"httpfield: the text is longer than MaxLength, which is 1024 code points"},
+	} {
+		if tc.err == nil || tc.err.Error() != tc.want {
+			t.Errorf("%s: %v, want %q", tc.name, tc.err, tc.want)
+		}
+	}
+}
+
+func refusalOf(_ httpfield.MediaType, err error) error { return err }

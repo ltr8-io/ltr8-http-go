@@ -5,6 +5,8 @@ import (
 	"iter"
 	"slices"
 	"strings"
+
+	"ltr8.io/unicode-units"
 )
 
 // A param is one parameter of a media type. Its name and its value are parts of the media type's
@@ -97,19 +99,21 @@ func (m MediaType) MarshalText() ([]byte, error) {
 	return []byte(m.text), nil
 }
 
-// UnmarshalText reads text exactly as [ParseMediaType] does, to the default length of 1,024 octets.
+// UnmarshalText reads text exactly as [ParseMediaType] does, to the default length of 1,024 code
+// points.
 // A refusal is a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was.
-// The length is judged before any octet is copied or read, and m keeps nothing of text.
+// The length is judged before any octet is copied, and read no further than the count needs. m
+// keeps nothing of text.
 //
-// A media type of more than 1,024 octets, which a [MediaTypeParser] with a raised MaxLength reads,
-// is written by [MediaType.MarshalText] and refused by UnmarshalText: a length past the default is
-// a developer's explicit choice, and decoding a stranger's text makes none. A field that may hold
-// one is a string, which that parser reads. encoding/json turns a lone surrogate, and an octet that
-// is no UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that character,
-// so the read refuses it.
+// A media type of more than 1,024 code points, which a [MediaTypeParser] with a raised MaxLength
+// reads, is written by [MediaType.MarshalText] and refused by UnmarshalText: a length past the
+// default is a developer's explicit choice, and decoding a stranger's text makes none. A field that
+// may hold one is a string, which that parser reads. encoding/json turns a lone surrogate, and an
+// octet that is no UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that
+// character, so the read refuses it.
 func (m *MediaType) UnmarshalText(text []byte) error {
-	if len(text) > defaultMaxLength {
-		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength}
+	if units.LongerThanCodePointsBytes(text, defaultMaxLength) {
+		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength, limit: defaultMaxLength}
 	}
 	read, err := plain.Parse(string(text))
 	if err != nil {

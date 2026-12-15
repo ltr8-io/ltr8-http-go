@@ -155,8 +155,9 @@ func TestThePublicSurface(t *testing.T) {
 	}
 }
 
-// A library's runtime dependencies are of the ltr8 family alone, and this one has none, so no
-// source imports anything but the standard library, and go.mod requires nothing.
+// A library's runtime dependencies are of the ltr8 family alone, and this one has one: no source
+// imports anything but the standard library and ltr8.io/unicode-units, and go.mod requires that
+// module alone, at its release, with no replace.
 func TestNoDependency(t *testing.T) {
 	fset := token.NewFileSet()
 	matches, err := filepath.Glob("*.go")
@@ -171,7 +172,7 @@ func TestNoDependency(t *testing.T) {
 		for _, spec := range file.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
 			first, _, _ := strings.Cut(path, "/")
-			if strings.Contains(first, ".") && path != "ltr8.io/http" {
+			if strings.Contains(first, ".") && path != "ltr8.io/http" && path != "ltr8.io/unicode-units" {
 				t.Errorf("%s imports %s", name, path)
 			}
 			if path == "unsafe" && name != "guard_test.go" || path == "reflect" && !strings.HasSuffix(name, "_test.go") {
@@ -183,14 +184,21 @@ func TestNoDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(mod), "require") || strings.Contains(string(mod), "replace") {
-		t.Errorf("go.mod holds a dependency:\n%s", mod)
+	if strings.Contains(string(mod), "replace") || strings.Count(string(mod), "require") != 1 ||
+		!strings.Contains(string(mod), "\nrequire ltr8.io/unicode-units v1.0.0\n") {
+		t.Errorf("go.mod holds more or less than the one dependency, ltr8.io/unicode-units v1.0.0:\n%s", mod)
 	}
 	if !strings.Contains(string(mod), "\ngo 1.26.0\n") {
 		t.Errorf("go.mod does not name the oldest Go that the library needs, 1.26.0:\n%s", mod)
 	}
-	if _, err := os.Stat("go.sum"); err == nil {
-		t.Error("there is a go.sum")
+	sum, err := os.ReadFile("go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(strings.TrimSpace(string(sum))) {
+		if !strings.HasPrefix(line, "ltr8.io/unicode-units v1.0.0") {
+			t.Errorf("go.sum holds %q, which is no part of the one dependency", line)
+		}
 	}
 }
 
@@ -261,8 +269,21 @@ func TestTheKindOfEachName(t *testing.T) {
 			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
 			{"Suffixes", reflect.TypeFor[[]string]()}}},
 	} {
-		if tc.typ.NumField() != len(tc.fields) {
-			t.Errorf("%v has %d fields, want %d", tc.typ, tc.typ.NumField(), len(tc.fields))
+		// A field that is not exported is no part of the surface. The only one is the limit that
+		// a length refusal states in its message.
+		exported := 0
+		for field := range tc.typ.Fields() {
+			switch {
+			case field.IsExported():
+				exported++
+			case tc.typ == reflect.TypeFor[httpfield.MediaTypeConstraintError]() &&
+				field.Name == "limit" && field.Type == reflect.TypeFor[int]():
+			default:
+				t.Errorf("%v has the field %s, which is not exported", tc.typ, field.Name)
+			}
+		}
+		if exported != len(tc.fields) {
+			t.Errorf("%v has %d exported fields, want %d", tc.typ, exported, len(tc.fields))
 			continue
 		}
 		for i, want := range tc.fields {

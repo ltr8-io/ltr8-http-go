@@ -99,10 +99,10 @@ func (e *MediaTypeSyntaxError) Error() string {
 type MediaTypeConstraint string
 
 const (
-	// MediaTypeConstraintMinLength: the text holds fewer octets than MinLength.
+	// MediaTypeConstraintMinLength: the text holds fewer code points than MinLength.
 	MediaTypeConstraintMinLength MediaTypeConstraint = "MinLength"
-	// MediaTypeConstraintMaxLength: the text holds more octets than MaxLength, or than 1,024 where
-	// MaxLength is not set.
+	// MediaTypeConstraintMaxLength: the text holds more code points than MaxLength, or than 1,024
+	// where MaxLength is not set.
 	MediaTypeConstraintMaxLength MediaTypeConstraint = "MaxLength"
 	// MediaTypeConstraintAllowParameters: AllowParameters is false, and the media type has a
 	// parameter.
@@ -122,15 +122,25 @@ const (
 type MediaTypeConstraintError struct {
 	// Constraint is the option that is broken.
 	Constraint MediaTypeConstraint
+	// limit is the MinLength or the MaxLength, in code points, that a length refusal states in its
+	// message. It is no field of the surface, and 0 where the error is not of a length the parser
+	// judged.
+	limit int
 }
 
 // Error names the option that is broken.
 func (e *MediaTypeConstraintError) Error() string {
 	switch e.Constraint {
 	case MediaTypeConstraintMinLength:
-		return "httpfield: the text is shorter than MinLength"
+		if e.limit > 0 {
+			return "httpfield: the text is shorter than MinLength, which is " + strconv.Itoa(e.limit) + " code points"
+		}
+		return "httpfield: the text is shorter than MinLength, in code points"
 	case MediaTypeConstraintMaxLength:
-		return "httpfield: the text is longer than MaxLength"
+		if e.limit > 0 {
+			return "httpfield: the text is longer than MaxLength, which is " + strconv.Itoa(e.limit) + " code points"
+		}
+		return "httpfield: the text is longer than MaxLength, in code points"
 	case MediaTypeConstraintAllowParameters:
 		return "httpfield: the media type holds a parameter, and AllowParameters is false"
 	case MediaTypeConstraintTypes:

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	httpfield "ltr8.io/http"
 )
@@ -52,13 +53,7 @@ type reading struct {
 
 // secondName judges the type or the subtype that stands in name, whose first byte is at from.
 func secondName(name string, from int, length, character string) (string, int) {
-	chars := 0
-	for i := 0; i < len(name); i++ {
-		if name[i] < 0x80 || name[i] > 0xbf {
-			chars++
-		}
-	}
-	if name == "" || chars > 127 {
+	if name == "" || points(name) > 127 {
 		return length, from
 	}
 	if notFirst.MatchString(name) {
@@ -204,7 +199,7 @@ func compare(text string) error {
 	if g := grammar.MatchString(text); want.reason != "DUPLICATE_PARAMETER" && g != (want.reason == "") {
 		return fmt.Errorf("the second reading answers %q, and the grammar says %v", want.reason, g)
 	}
-	if len(text) > 1024 {
+	if points(text) > 1024 {
 		_, err := httpfield.ParseMediaType(text)
 		if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
 			return fmt.Errorf("a text over the default is refused with %v", err)
@@ -342,7 +337,7 @@ func TestManyParametersAgainstASecondReading(t *testing.T) {
 			}
 			b.WriteString(name + "=" + []string{"v", "\"w x\"", "\"\\\"\"", "\"\"", "Q"}[r.IntN(5)])
 		}
-		if text := b.String(); len(text) <= 1024 {
+		if text := b.String(); points(text) <= 1024 {
 			if err := compare(text); err != nil {
 				t.Fatalf("text %d, %q: %v", i, text, err)
 			}
@@ -412,9 +407,9 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		want := second(text)
 		var wantConstraint string
 		switch {
-		case len(text) < minLength:
+		case points(text) < minLength:
 			wantConstraint = "MinLength"
-		case len(text) > maxLength:
+		case points(text) > maxLength:
 			wantConstraint = "MaxLength"
 		case want.reason == "":
 			wantConstraint = secondConstraint(want, noParams, types, suffixes)
@@ -493,4 +488,49 @@ func secondConstraint(m reading, noParams bool, types, suffixes []string) string
 		}
 	}
 	return ""
+}
+
+// points counts the code points of a text, each maximal subpart of an ill-formed sequence one, by
+// the Unicode Standard's Table 3-7 and written here from it, as the second reading is, with no help
+// from the library or from the host's decoder beyond its answer for a well-formed character.
+func points(text string) int {
+	n := 0
+	for i := 0; i < len(text); n++ {
+		if r, size := utf8.DecodeRuneInString(text[i:]); r != utf8.RuneError || size > 1 {
+			i += size
+			continue
+		}
+		i += subpart(text[i:])
+	}
+	return n
+}
+
+// subpart is the length of the maximal subpart of an ill-formed sequence that begins text.
+func subpart(text string) int {
+	ranges := [][2]byte{}
+	cont := [2]byte{0x80, 0xbf}
+	switch b := text[0]; {
+	case 0xc2 <= b && b <= 0xdf:
+		ranges = [][2]byte{cont}
+	case b == 0xe0:
+		ranges = [][2]byte{{0xa0, 0xbf}, cont}
+	case 0xe1 <= b && b <= 0xec, b == 0xee, b == 0xef:
+		ranges = [][2]byte{cont, cont}
+	case b == 0xed:
+		ranges = [][2]byte{{0x80, 0x9f}, cont}
+	case b == 0xf0:
+		ranges = [][2]byte{{0x90, 0xbf}, cont, cont}
+	case 0xf1 <= b && b <= 0xf3:
+		ranges = [][2]byte{cont, cont, cont}
+	case b == 0xf4:
+		ranges = [][2]byte{{0x80, 0x8f}, cont, cont}
+	}
+	size := 1
+	for _, r := range ranges {
+		if size >= len(text) || text[size] < r[0] || text[size] > r[1] {
+			break
+		}
+		size++
+	}
+	return size
 }
