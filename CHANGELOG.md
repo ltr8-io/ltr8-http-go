@@ -7,10 +7,12 @@ same in every port.
 
 - Changed: **a text's length counts code points.** `MinLength` and `MaxLength` counted octets, and
   count code points, each ill-formed subpart of UTF-8 one and a character beyond U+FFFF one. The
-  figures stay: 1,024 by default, 8,192 at most. A text of characters beyond ASCII that was refused
-  for its length may now be read, and a name of 127 letters and an octet from 0x80 to 0xBF is now
-  refused for its length, since that octet is a 128th code point. `UnmarshalText` reads to 1,024
-  code points. A length refusal's message says `in code points`. (`Refs ltr8-io/ltr8-http#28`)
+  figures stay: 1,024 by default, 8,192 at most. A text of characters beyond ASCII that was
+  refused for its length is now refused for its form, since no part of a media type is beyond
+  ASCII, and a name of 127 letters and an octet from 0x80 to 0xBF is now refused for its length,
+  since that octet is a 128th code point. `UnmarshalText` reads to 1,024 code points. A length
+  refusal's message states the limit in code points, and holds nothing of the text.
+  (`Refs ltr8-io/ltr8-http#28`)
 - Changed: **the module requires `ltr8.io/unicode-units` v1.0.0**, which counts the code points and
   has no dependency of its own. Builds set `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`.
   (`Refs ltr8-io/ltr8-http#28`)

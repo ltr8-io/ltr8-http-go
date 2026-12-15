@@ -157,14 +157,15 @@ func (p MediaTypeParser) maxLength() int {
 // length judges the length of a text in code points, by ltr8-unicode-units, which reads no more of
 // the text than the answer needs: a text that its octets settle is not read. Each ill-formed
 // subpart of UTF-8 is one code point.
-func (p MediaTypeParser) length(text string) (MediaTypeConstraint, bool) {
+// It answers the option broken, the limit in code points that the option set, and whether one is.
+func (p MediaTypeParser) length(text string) (MediaTypeConstraint, int, bool) {
 	switch {
 	case p.min > 0 && units.ShorterThanCodePoints(text, int64(p.min)):
-		return MediaTypeConstraintMinLength, true
+		return MediaTypeConstraintMinLength, p.min, true
 	case units.LongerThanCodePoints(text, int64(p.maxLength())):
-		return MediaTypeConstraintMaxLength, true
+		return MediaTypeConstraintMaxLength, p.maxLength(), true
 	}
-	return "", false
+	return "", 0, false
 }
 
 // Parse reads text as [ParseMediaType] does, under the options. A text whose length breaks one is
@@ -173,8 +174,8 @@ func (p MediaTypeParser) length(text string) (MediaTypeConstraint, bool) {
 // refuses is refused with a [*MediaTypeConstraintError], in the order AllowParameters, Types and
 // Suffixes. The value beside an error is the zero one.
 func (p MediaTypeParser) Parse(text string) (MediaType, error) {
-	if c, bad := p.length(text); bad {
-		return MediaType{}, &MediaTypeConstraintError{Constraint: c}
+	if c, limit, bad := p.length(text); bad {
+		return MediaType{}, &MediaTypeConstraintError{Constraint: c, limit: limit}
 	}
 	sh, reason, index := judge(text)
 	if reason != "" {
@@ -189,7 +190,7 @@ func (p MediaTypeParser) Parse(text string) (MediaType, error) {
 // Valid reports whether [MediaTypeParser.Parse] reads text. It makes nothing and allocates nothing,
 // for a text that is refused as for one that is read.
 func (p MediaTypeParser) Valid(text string) bool {
-	if _, bad := p.length(text); bad {
+	if _, _, bad := p.length(text); bad {
 		return false
 	}
 	sh, reason, _ := judge(text)

@@ -188,7 +188,7 @@ _, err = httpfield.ParseMediaType("text/" + strings.Repeat("a", 1024))
 fmt.Println(err)
 // Output:
 // PARAMETER_NAME 17
-// httpfield: the text is longer than MaxLength, in code points
+// httpfield: the text is longer than MaxLength, which is 1024 code points
 ```
 
 `ValidMediaType(text)` answers whether the text is read, and allocates nothing, for a text refused
@@ -316,32 +316,50 @@ the call alone. The text is read to its end, and the answer is formatted after t
 
 | Call | Text | Time | Allocations |
 |---|---|---:|---|
-| `ParseMediaType` | `text/html`, 9 octets | 48 ns | the 16 B of the text, once |
-| `ParseMediaType` | `application/json`, 16 octets | 62 ns | the 16 B of the text, once |
-| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 148 ns | 64 B, 3 times |
-| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 221 ns | 112 B, twice |
-| `ValidMediaType` | the four above | 22 to 94 ns | none |
-| `Parse` | 1,023 octets of 204 parameters, in name order | 7.1 us | 7,808 B, twice |
-| `Parse` | 1,023 octets of 204 parameters, in random order | 12.1 us | 7,808 B, twice |
-| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.0 us | 7,936 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in name order | 53 us | 57,344 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in random order | 105 us | 57,344 B, twice |
-| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 114 to 120 us | 65,536 B, twice |
-| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 82 us | 48,232 B, 911 times |
-| `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.7 us | none |
-| `Valid` | 8,192 octets of 1,648 parameters | 19.3 to 19.6 us | none |
-| a text refused at its last octet, whatever the reason | 1,024 octets | 2.3 us | the 24 B of the error |
-| a text refused at its last octet, whatever the reason | 8,192 octets | 16.6 us | the 24 B of the error |
-| a text with no `/` | 8,192 octets | 2.5 us | the 24 B of the error |
-| any text refused for its length | any | 11 ns | the 16 B of the error |
+| `ParseMediaType` | `text/html`, 9 octets | 47 ns | the 16 B of the text, once |
+| `ParseMediaType` | `application/json`, 16 octets | 60 ns | the 16 B of the text, once |
+| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 155 ns | 64 B, 3 times |
+| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 227 ns | 112 B, twice |
+| `ValidMediaType` | the four above | 21 to 92 ns | none |
+| `Parse` | 1,023 octets of 204 parameters, in name order | 7.4 to 7.7 us | 7,808 B, twice |
+| `Parse` | 1,023 octets of 204 parameters, in random order | 12.6 to 13.0 us | 7,808 B, twice |
+| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.1 to 13.7 us | 7,936 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in name order | 55 to 56 us | 57,344 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in random order | 109 to 113 us | 57,344 B, twice |
+| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 116 to 125 us | 65,536 B, twice |
+| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 84 us | 48,232 B, 911 times |
+| `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.9 us | none |
+| `Valid` | 8,192 octets of 1,648 parameters | 20.1 to 20.4 us | none |
+| a text refused at its last octet, whatever the reason | 1,024 octets | 2.4 to 2.5 us | the 24 B of the error |
+| a text refused at its last octet, whatever the reason | 8,192 octets | 17.2 to 17.6 us | the 24 B of the error |
+| a text with no `/` | 8,192 octets | 2.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of ASCII | 0.59 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of ASCII | 4.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of 2 octets | 2.6 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of 2 octets | 20.6 us | the 24 B of the error |
+| a text refused for its length | 1,025 characters of 3 octets | 4.3 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of 3 octets | 34 us | the 24 B of the error |
+| a text refused for its length, which its octets settle | 1,025 or 8,193 characters of 4 octets | 14 ns | the 24 B of the error |
+| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 1,024 characters, 4,096 octets | 7.6 us | the 24 B of the error |
+| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 8,192 characters, 32,768 octets | 59 us | the 24 B of the error |
+| a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 41 us | the 24 B of the error |
+| a text of 4-octet characters in a quote, at the maximum | 8,192 characters, 32,768 octets | 50 us | the 24 B of the error |
 
-The time of a read is the judging and then the building. Judging costs about 2.3 us for 1,024
-octets of parameters and 16.6 us for 8,192, since each name is hashed and found in the table.
-Building sorts the parameters, so a text of parameters out of order costs more than the same in
-order: 8,192 octets are 7.5 times 1,024 in order, and 8.7 times in random order, not eight times,
-since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204. The dearest
-refusal costs what judging the text costs, since a text is judged to its end. A text refused for
-its length is not read.
+The time of a read is the count of the text's code points, then the judging, then the building.
+Counting 1,024 octets of ASCII costs about 0.6 us, and 8,192 costs 4.6 us. Judging costs about 1.9
+us for 1,024 octets of parameters and 12.8 us for 8,192, since each name is hashed and found in the
+table. Building sorts the parameters, so a text of parameters out of order costs more than the same
+in order: 8,192 octets are 7.4 times 1,024 in order, and 8.7 times in random order, not eight
+times, since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204.
+
+A text refused for its length is counted and not scanned. It is not read at all where its octets
+settle the answer: a text of more than four times the maximum in octets, since a code point is at
+most four of them, and a text of fewer octets than the least. A text between is read by the count,
+at about 1.7 GB/s for ASCII and 0.7 to 0.8 GB/s for characters of two or three octets, so it costs
+more than the refusal of one of the same octets in ASCII. The dearest refusal found is a text of
+the most code points that the maximum admits, in characters of four octets, which the count reads
+whole and the scan then refuses for its form: 59 us at the upper bound, against 17 us for a text of
+ASCII refused at its last octet.
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
 stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,

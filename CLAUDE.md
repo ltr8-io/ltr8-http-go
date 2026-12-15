@@ -151,14 +151,18 @@ Each is easy to break silently; the test that holds it is named.
   byte is read. The test maps memory that faults for every byte of the text, so a scan before the
   judgement or a count that reads the text there is a failed test and no crash
   (`TestNoTextThatTheOptionsRefuseIsRead`, `TestTheGuardedTextFaultsWhereItIsRead`). A text between
-  is counted, no further than the answer needs (`TestATextBetweenIsCountedAndNoFurther`). It is
-  built for darwin and linux, and holds `unsafe`, which no other file may. A text of at most 8,192
-  code points may be of 32,768 octets, and the scan reads none past its first character beyond
-  ASCII, so no name starts past 8,192
-  (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`).
+  is counted (`TestATextBetweenIsCountedByCodePoints`). The file of the guard tests is built for
+  darwin and linux, and holds `unsafe`, which no other file may. A text of at most 8,192
+  code points may be of 32,768 octets, but a name starts only after octets that the scan has
+  accepted, which are ASCII and one code point each, so no name starts past 8,192
+  (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`). What a refusal for length costs
+  is by the width of the characters, and the dearest refusal is a text of the maximum's code points
+  in four-octet characters, 59 us at 8,192 (README, Cost; `BenchmarkRefusal`).
 - **The default is 1,024 code points and the upper bound 8,192**, and one more is refused
   (`TestTheDefaultAndTheUpperBound`). A `MinLength` alone raises no maximum, and a 0 is a number
-  that a caller sets (`TestAZeroIsSet`).
+  that a caller sets (`TestAZeroIsSet`). A length is of code points at the limit and one either
+  side, for characters of one to four octets and each kind of ill-formed subpart, counted by a
+  second reading written from Table 3-7 (`TestALengthIsOfCodePointsAtTheLimitAndOneEitherSide`).
 - **Options that admit nothing make no parser**, each message compared whole and each rule broken
   alone. The parser beside the error is the zero one, whatever options came before the refused
   one, and it reads as `NewMediaTypeParser` of no option does (`TestOptions`, `TestZeroValues`,
@@ -204,10 +208,12 @@ Each is easy to break silently; the test that holds it is named.
   (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).
 - **A message is compared whole**, and quotes none of the text (`TestMessages`,
   `TestConstraintMessages`, and of a reason and a constraint that are not known,
-  `TestMessagesOfWhatIsNotKnown`). **No error holds the text or a media type**
-  (`TestErrorsHoldNoText`, and down every path `TestNoPathOfARefusalShowsTheText`: no character of
-  the text, no code point's name, no octet). A refusal is the `*MediaTypeSyntaxError` or the
-  `*MediaTypeConstraintError` itself, never wrapped (`TestErrorsAreFoundByType`).
+  `TestMessagesOfWhatIsNotKnown`). A length refusal's message states the limit, from an
+  unexported field that no caller sees (`TestALengthRefusalStatesTheLimit`). **No error holds the
+  text or a media type** (`TestErrorsHoldNoText`, and down every path
+  `TestNoPathOfARefusalShowsTheText`: no character of the text, no code point's name, no octet). A
+  refusal is the `*MediaTypeSyntaxError` or the `*MediaTypeConstraintError` itself, never wrapped
+  (`TestErrorsAreFoundByType`).
 - **The reasons and the constraints are named as the suite names them**
   (`TestTheNamesAreTheSuites`).
 - **A name is judged by characters as the contract counts them**: 126 letters and an `é` is refused

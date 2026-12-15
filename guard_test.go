@@ -40,7 +40,7 @@ func guardedText(t *testing.T, n int) string {
 // says, by each entry point, past four times the default, below a least, past four times a maximum
 // that a caller sets and past four times the upper bound, and past a maximum when options that
 // judge the media type are set too. A text between is counted, and so read: see
-// TestATextBetweenIsCountedAndNoFurther.
+// TestATextBetweenIsCountedByCodePoints.
 func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 	debug.SetPanicOnFault(true)
 	t.Cleanup(func() { debug.SetPanicOnFault(false) })
@@ -198,10 +198,9 @@ func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
 
 // A text of fewer octets than the maximum is not read by the length, since it cannot hold more code
 // points than it has octets; one of more than four times the maximum is refused, as above. Between
-// them the count reads the text and no more of it than the answer needs: of a maximum of 64, a
-// text of 65 octets is read, and refused for its length only where its code points are more than
-// 64.
-func TestATextBetweenIsCountedAndNoFurther(t *testing.T) {
+// them the count reads the text: of a maximum of 64, a text of 65 octets is read, and refused for
+// its length only where its code points are more than 64.
+func TestATextBetweenIsCountedByCodePoints(t *testing.T) {
 	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(64)})
 	if err != nil {
 		t.Fatal(err)

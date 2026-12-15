@@ -171,7 +171,7 @@ func TestANameOf126LettersAndACharacterBeyondASCII(t *testing.T) {
 		{"a type of 127 letters and the octet BF, a 128th code point", letters + "a\xbf/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a type of 126 letters and the octet BF", letters + "\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 126},
 		{"a type of 126 letters and a truncated E2 82, one subpart", letters + "\xe2\x82/b", httpfield.MediaTypeReasonTypeCharacter, 126},
-		{"a type of 126 letters and E2 82 41, two subparts and a letter", letters + "\xe2\x82A/b", httpfield.MediaTypeReasonTypeLength, 0},
+		{"a type of 126 letters and E2 82 41, one subpart and a letter", letters + "\xe2\x82A/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a type of 127 letters and the octet FF", letters + "a\xff/b", httpfield.MediaTypeReasonTypeLength, 0},
 		{"a type of 126 letters and the octet FF", letters + "\xff/b", httpfield.MediaTypeReasonTypeCharacter, 126},
 		{"a type of the octet BF alone", "\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 0},
@@ -462,9 +462,10 @@ func TestALongNameThatRepeatsInCapitals(t *testing.T) {
 	}
 }
 
-// A text of at most 8,192 code points may be of 32,768 octets. Each is refused at its first
-// character beyond ASCII, which no part of a media type admits, so the scan reads no more than
-// 8,192 octets and no name starts past them.
+// A text of at most 8,192 code points may be of 32,768 octets. Each holds a character beyond ASCII,
+// which no part of a media type admits and which the scan refuses. A name starts only after octets
+// that the scan has accepted, and those are ASCII, one code point each, so no name starts past
+// 8,192 and the table's 16-bit places hold.
 func TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII(t *testing.T) {
 	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
 	if err != nil {

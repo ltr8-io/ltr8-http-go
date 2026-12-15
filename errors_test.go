@@ -69,9 +69,9 @@ func TestConstraintMessages(t *testing.T) {
 		message string
 	}{
 		{httpfield.MediaTypeParserOptions{MinLength: one}, "a/b", httpfield.MediaTypeConstraintMinLength,
-			"httpfield: the text is shorter than MinLength, in code points"},
+			"httpfield: the text is shorter than MinLength, which is 8 code points"},
 		{httpfield.MediaTypeParserOptions{MaxLength: two}, "a/b", httpfield.MediaTypeConstraintMaxLength,
-			"httpfield: the text is longer than MaxLength, in code points"},
+			"httpfield: the text is longer than MaxLength, which is 2 code points"},
 		{httpfield.MediaTypeParserOptions{AllowParameters: no}, "a/b;c=d", httpfield.MediaTypeConstraintAllowParameters,
 			"httpfield: the media type holds a parameter, and AllowParameters is false"},
 		{httpfield.MediaTypeParserOptions{Types: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintTypes,

@@ -51,10 +51,11 @@ var class = func() (c [256]uint8) {
 const (
 	// maxName is the characters that a restricted-name holds, RFC 6838 section 4.2.
 	maxName = 127
-	// scanLimit is the greatest MaxLength, 8,192 code points. A text of that many holds no more
-	// than that many octets before its first character beyond ASCII, which no part of a media type
-	// admits, so a scan stops there and a name starts before it. The table of names holds an
-	// offset in 16 bits, and 8,192 is far within it.
+	// scanLimit is the greatest MaxLength, 8,192 code points. A name starts only after octets that
+	// the scan has accepted, and it accepts no character beyond ASCII before a name: each octet
+	// before a name is ASCII, so one code point. A name starts at an offset no greater than the
+	// text's code points, at most 8,192, though the text may hold up to four times as many octets.
+	// The table of names holds an offset in 16 bits, and 8,192 is far within it.
 	scanLimit = 8192
 )
 
@@ -286,9 +287,9 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 
 // judge scans text on a table that stands in this call's frame, of the least size that the text
 // can fill by under a quarter: at most 31 names of 128, 214 of 1,024 and 1,648 of 8,192. A text of
-// more than 8,192 octets is of code points that are not all ASCII, and is refused at the first
-// that is not, so the largest table serves it. Each size is a function of its own, so that a short
-// text pays for a short table to clear, and none of them leaves the stack.
+// more than 8,192 octets holds a character beyond ASCII, which the scan refuses before it stores a
+// name that starts after it, so the largest table serves it. Each size is a function of its own, so
+// that a short text pays for a short table to clear, and none of them leaves the stack.
 func judge(text string) (shape, MediaTypeReason, int) {
 	switch n := len(text); {
 	case n <= 128:

@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # There is no go.sum to key a cache by, since there is no dependency.
+      # The module has one dependency, whose go.sum is small, so there is no cache.
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.version }}

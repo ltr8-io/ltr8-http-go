@@ -269,8 +269,21 @@ func TestTheKindOfEachName(t *testing.T) {
 			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
 			{"Suffixes", reflect.TypeFor[[]string]()}}},
 	} {
-		if tc.typ.NumField() != len(tc.fields) {
-			t.Errorf("%v has %d fields, want %d", tc.typ, tc.typ.NumField(), len(tc.fields))
+		// A field that is not exported is no part of the surface. The only one is the limit that
+		// a length refusal states in its message.
+		exported := 0
+		for field := range tc.typ.Fields() {
+			switch {
+			case field.IsExported():
+				exported++
+			case tc.typ == reflect.TypeFor[httpfield.MediaTypeConstraintError]() &&
+				field.Name == "limit" && field.Type == reflect.TypeFor[int]():
+			default:
+				t.Errorf("%v has the field %s, which is not exported", tc.typ, field.Name)
+			}
+		}
+		if exported != len(tc.fields) {
+			t.Errorf("%v has %d exported fields, want %d", tc.typ, exported, len(tc.fields))
 			continue
 		}
 		for i, want := range tc.fields {
