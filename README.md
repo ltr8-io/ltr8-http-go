@@ -169,6 +169,8 @@ name that repeats an earlier one being found after its own value and before what
 | `MediaTypeReasonNoValue` | a `=` that neither a quoted value nor a token character follows | the octet after the `=`, or the text's length |
 | `MediaTypeReasonDuplicateParameter` | a parameter named, without case, as an earlier one is | the later name's first octet |
 
+A minor version may add a reason; a caller that matches every reason keeps a default arm.
+
 A character beyond ASCII is counted as characters only to judge a name's length: an octet from 0x80
 to 0xBF counts nothing, and any other octet counts one, whether or not the octets are UTF-8. An
 index is that of the first octet of the character refused.
