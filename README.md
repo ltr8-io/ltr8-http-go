@@ -345,12 +345,15 @@ the call alone. The text is read to its end, and the answer is formatted after t
 | a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 41 us | the 24 B of the error |
 | a text of 4-octet characters in a quote, at the maximum | 8,192 characters, 32,768 octets | 50 us | the 24 B of the error |
 
-The time of a read is the count of the text's code points, then the judging, then the building.
-Counting 1,024 octets of ASCII costs about 0.6 us, and 8,192 costs 4.6 us. Judging costs about 1.9
-us for 1,024 octets of parameters and 12.8 us for 8,192, since each name is hashed and found in the
-table. Building sorts the parameters, so a text of parameters out of order costs more than the same
-in order: 8,192 octets are 7.4 times 1,024 in order, and 8.7 times in random order, not eight
-times, since a sort of 1,364 names takes more than 6.7 times the time of a sort of 204.
+The time of a read is the judging and then the building. A text of no more octets than the maximum
+is not counted, since it cannot hold more code points than it has octets, and every media type that
+is read is ASCII, so no read row above holds a count. Judging costs about 2.4 us for 1,024 octets of
+parameters and 17.4 us for 8,192, the rows of a text refused at its last octet, since each name is
+hashed and found in the table. A text one octet past the maximum is counted, which costs 0.6 us for
+1,024 octets of ASCII and 4.6 us for 8,192: what the refusal of such a text costs. Building sorts
+the parameters, so a text of parameters out of order costs more than the same in order: 8,192 octets
+are 7.4 times 1,024 in order, and 8.7 times in random order, not eight times, since a sort of 1,364
+names takes more than 6.7 times the time of a sort of 204.
 
 A text refused for its length is counted and not scanned. It is not read at all where its octets
 settle the answer: a text of more than four times the maximum in octets, since a code point is at
