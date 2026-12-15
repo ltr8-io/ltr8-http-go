@@ -14,8 +14,9 @@
 // is UTF-8. A read of part of a larger text is a read of a slice of it, and an index counts from
 // the slice's start.
 //
-// A read holds the text to a length: 1,024 octets by default, which a parser raises to 8,192 at
-// most. The length is judged before any byte of the text is read.
+// A read holds the text to a length: 1,024 code points by default, which a parser raises to 8,192
+// at most, each ill-formed subpart of UTF-8 counting one. The length is judged before any byte of
+// the text is parsed.
 //
 // The package never hands a text to the standard library's [mime.ParseMediaType], which takes texts
 // that RFC 9110 and RFC 6838 refuse. The README names them.

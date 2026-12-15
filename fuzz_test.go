@@ -19,10 +19,8 @@ func FuzzRead(f *testing.F) {
 		f.Add(text, uint16(1), uint16(8), byte(3))
 	}
 	f.Fuzz(func(t *testing.T, text string, min, max uint16, set byte) {
-		if len(text) <= 1024 {
-			if err := compare(text); err != nil {
-				t.Fatalf("%q: %v", text, err)
-			}
+		if err := compare(text); err != nil {
+			t.Fatalf("%q: %v", text, err)
 		}
 		var options httpfield.MediaTypeParserOptions
 		if set&1 != 0 {
@@ -57,11 +55,11 @@ func FuzzRead(f *testing.F) {
 		got, err := parser.Parse(text)
 		want := second(text)
 		switch {
-		case len(text) < lo:
+		case points(text) < lo:
 			if !isConstraint(err, httpfield.MediaTypeConstraintMinLength) {
 				t.Fatalf("%q: %v", text, err)
 			}
-		case len(text) > hi:
+		case points(text) > hi:
 			if !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
 				t.Fatalf("%q: %v", text, err)
 			}

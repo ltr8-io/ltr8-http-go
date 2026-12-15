@@ -7,7 +7,8 @@ text for it, and holds a read to a length and to options.
 `scan.go` judges a text by the contract's order and answers a reason and an index, and allocates
 nothing. `mediatype.go` holds the `MediaType` and `build`, which makes one of a text that `scan`
 passed. `parser.go` holds the options, the `MediaTypeParser` and the reads, and `errors.go` the
-refusals. It has no dependency: a text is a `string`, and the package never hands a read to the
+refusals. Its one dependency is `ltr8.io/unicode-units`, which counts a text's code points against a
+limit and judges a name's length; a text is a `string`, and the package never hands a read to the
 host's. `mime.ParseMediaType` takes texts that the RFCs refuse, and refuses some that they allow
 (`README.md`, What `mime` reads).
 
@@ -95,13 +96,14 @@ hold it for a review, and Go's module proxy keeps for good the first copy it is 
 is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**:
 no `go get`, `go install`, `go list -m` or `go mod download` of its path, and
 `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` and `GOPROXY=off` are set in every command, and GOPRIVATE
-stays until the first release. A Go port is tagged only when every port of the project is ready. The
-steps are the standards' `docs/port-setup.md`, Go, Release.
+stays, since `ltr8.io/unicode-units` is read the same way. A Go port is tagged only when every
+port of the project is ready. The steps are the standards' `docs/port-setup.md`, Go, Release.
 
 ## Conventions
 
-- Go 1.26.0 and no dependency, for the tests too. No `unsafe` but in `guard_test.go`, and no
-  `reflect` outside the tests.
+- Go 1.26.0 and one dependency, `ltr8.io/unicode-units` at v1.0.0, for the tests too. It is of the
+  ltr8 family, which the family's rule allows, and has none of its own. No `unsafe` but in
+  `guard_test.go`, and no `reflect` outside the tests.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
   the one place a comment says what.
@@ -143,12 +145,18 @@ Each is easy to break silently; the test that holds it is named.
 - **The refusal is the first fault in the contract's order**: the `/`, a media range, the type, the
   subtype, then each parameter from the left, a repeated name after its own value. An index counts
   bytes (`TestHub`, the families `first-fault` and `media-ranges`; the tests above).
-- **The length counts octets as the text is written, and is judged first**, from the length alone,
-  before any byte is read. The test maps memory that faults for every byte of the text, so a scan
-  before the judgement or a count that reads the text is a failed test and no crash
-  (`TestNoTextThatTheOptionsRefuseIsRead`, `TestTheGuardedTextFaultsWhereItIsRead`). It is built
-  for darwin and linux, and holds `unsafe`, which no other file may.
-- **The default is 1,024 octets and the upper bound 8,192**, and one octet more is refused
+- **The length counts code points as the text is written, and is judged first**, by
+  ltr8-unicode-units, each ill-formed subpart of UTF-8 one. A text of more than four times the
+  maximum in octets, or of fewer octets than the least, is judged from its length alone, before any
+  byte is read. The test maps memory that faults for every byte of the text, so a scan before the
+  judgement or a count that reads the text there is a failed test and no crash
+  (`TestNoTextThatTheOptionsRefuseIsRead`, `TestTheGuardedTextFaultsWhereItIsRead`). A text between
+  is counted, no further than the answer needs (`TestATextBetweenIsCountedAndNoFurther`). It is
+  built for darwin and linux, and holds `unsafe`, which no other file may. A text of at most 8,192
+  code points may be of 32,768 octets, and the scan reads none past its first character beyond
+  ASCII, so no name starts past 8,192
+  (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`).
+- **The default is 1,024 code points and the upper bound 8,192**, and one more is refused
   (`TestTheDefaultAndTheUpperBound`). A `MinLength` alone raises no maximum, and a 0 is a number
   that a caller sets (`TestAZeroIsSet`).
 - **Options that admit nothing make no parser**, each message compared whole and each rule broken
@@ -197,14 +205,14 @@ Each is easy to break silently; the test that holds it is named.
 - **A message is compared whole**, and quotes none of the text (`TestMessages`,
   `TestConstraintMessages`, and of a reason and a constraint that are not known,
   `TestMessagesOfWhatIsNotKnown`). **No error holds the text or a media type**
-  (`TestErrorsHoldNoText`).
-  A refusal is the `*MediaTypeSyntaxError` or the `*MediaTypeConstraintError` itself, never wrapped
-  (`TestErrorsAreFoundByType`).
+  (`TestErrorsHoldNoText`, and down every path `TestNoPathOfARefusalShowsTheText`: no character of
+  the text, no code point's name, no octet). A refusal is the `*MediaTypeSyntaxError` or the
+  `*MediaTypeConstraintError` itself, never wrapped (`TestErrorsAreFoundByType`).
 - **The reasons and the constraints are named as the suite names them**
   (`TestTheNamesAreTheSuites`).
 - **A name is judged by characters as the contract counts them**: 126 letters and an `é` is refused
-  for the `é`, in text and in octets, and the octets 80 to BF count nothing
-  (`TestANameOf126LettersAndACharacterBeyondASCII`).
+  for the `é`, in text and in octets, and each ill-formed subpart, an octet 80 to BF among them,
+  counts one (`TestANameOf126LettersAndACharacterBeyondASCII`).
 - **`Parameter` finds a name without ASCII case and by no other folding** (the Kelvin sign is no
   `k`), and **`Suffix` is the text after the last `+`**, empty where the subtype ends in one
   (`TestParameterByName`, `TestSuffix`).
@@ -214,8 +222,8 @@ Each is easy to break silently; the test that holds it is named.
   over the suite are asserted (`TestWhatMimeTakesThatWeRefuse`, `TestWhatMimeRefusesThatWeTake`,
   `TestWhatMimeReadsOtherwise`, `TestHowMimeAnswersTheSuite`).
 - **The public surface is what `docs/surface.md` lists, and each name is documented**
-  (`TestThePublicSurface`), by kind as well (`TestTheKindOfEachName`). **There is no dependency**
-  (`TestNoDependency`).
+  (`TestThePublicSurface`), by kind as well (`TestTheKindOfEachName`). **There is one dependency,
+  and it is of the family** (`TestNoDependency`).
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).

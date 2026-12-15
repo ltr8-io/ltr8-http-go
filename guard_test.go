@@ -4,6 +4,7 @@ package httpfield_test
 
 import (
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -31,11 +32,15 @@ func guardedText(t *testing.T, n int) string {
 	return unsafe.String(&mem[0], n)
 }
 
-// The length is judged before any byte of the text is read. Every text here is of memory that
-// faults, so a scan before the judgement, or a count that reads the text, is a failed test and no
-// crash. Each is refused as the length says, by each entry point, at the default, below a least,
-// past a maximum that a caller sets and past the upper bound, and past a maximum when options
-// that judge the media type are set too.
+// The length is judged before any byte of the text is read, where its octets settle it. A text
+// holds at least a quarter as many code points as octets, and at most as many, so one of more than
+// four times the maximum is longer than it and one of fewer octets than the least is shorter,
+// each with no byte read. Every text here is of memory that faults, so a scan before the judgement,
+// or a count that reads the text, is a failed test and no crash. Each is refused as the length
+// says, by each entry point, past four times the default, below a least, past four times a maximum
+// that a caller sets and past four times the upper bound, and past a maximum when options that
+// judge the media type are set too. A text between is counted, and so read: see
+// TestATextBetweenIsCountedAndNoFurther.
 func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 	debug.SetPanicOnFault(true)
 	t.Cleanup(func() { debug.SetPanicOnFault(false) })
@@ -51,13 +56,13 @@ func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 		plain      bool // The functions and the zero parser answer alike.
 		constraint httpfield.MediaTypeConstraint
 	}{
-		{"past the default", 1025, httpfield.MediaTypeParserOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times the default", 4097, httpfield.MediaTypeParserOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
 		{"far past the default", 1 << 20, httpfield.MediaTypeParserOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
-		{"past a maximum", 65, httpfield.MediaTypeParserOptions{MaxLength: new(64)}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past the upper bound", 8193, httpfield.MediaTypeParserOptions{MaxLength: new(8192)}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past the default, a least set", 1025, httpfield.MediaTypeParserOptions{MinLength: new(8)}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times a maximum", 257, httpfield.MediaTypeParserOptions{MaxLength: new(64)}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeParserOptions{MaxLength: new(8192)}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times the default, a least set", 4097, httpfield.MediaTypeParserOptions{MinLength: new(8)}, false, httpfield.MediaTypeConstraintMaxLength},
 		{"below a least", 7, httpfield.MediaTypeParserOptions{MinLength: new(8), MaxLength: new(64)}, false, httpfield.MediaTypeConstraintMinLength},
-		{"past a maximum, with every other option", 65, httpfield.MediaTypeParserOptions{MaxLength: new(64), AllowParameters: new(false),
+		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeParserOptions{MaxLength: new(64), AllowParameters: new(false),
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMaxLength},
 		{"below a least, with every other option", 7, httpfield.MediaTypeParserOptions{MinLength: new(8), AllowParameters: new(false),
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMinLength},
@@ -167,12 +172,13 @@ func TestAChangeUnderANameOfTheCallerChangesNothing(t *testing.T) {
 	}
 }
 
-// UnmarshalText judges the length first too: a text of 1,025 octets and one of 1 MiB, both on
-// memory that faults where it is read or copied, are refused as the length says.
+// UnmarshalText judges the length first too: a text of more than four times the default in octets
+// and one of 1 MiB, both on memory that faults where it is read or copied, are refused as the
+// length says.
 func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
 	debug.SetPanicOnFault(true)
 	t.Cleanup(func() { debug.SetPanicOnFault(false) })
-	for _, n := range []int{1025, 1 << 20} {
+	for _, n := range []int{4097, 1 << 20} {
 		text := guardedText(t, n)
 		octets := unsafe.Slice(unsafe.StringData(text), len(text))
 		func() {
@@ -187,5 +193,41 @@ func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
 				t.Errorf("%d octets: %v", n, err)
 			}
 		}()
+	}
+}
+
+// A text of fewer octets than the maximum is not read by the length, since it cannot hold more code
+// points than it has octets; one of more than four times the maximum is refused, as above. Between
+// them the count reads the text and no more of it than the answer needs: of a maximum of 64, a
+// text of 65 octets is read, and refused for its length only where its code points are more than
+// 64.
+func TestATextBetweenIsCountedAndNoFurther(t *testing.T) {
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		text   string
+		reason string
+	}{
+		{"65 octets of 65 code points", "a/b;c=" + strings.Repeat("d", 59), "MaxLength"},
+		{"65 octets of 33 code points", "a/b;c=\"" + strings.Repeat("\u00e9", 29), "QUOTED_CHARACTER"},
+		{"235 octets of 64 code points", "a/b;c=\"" + strings.Repeat("\U0001f600", 57), "QUOTED_CHARACTER"},
+		{"240 octets of 69 code points", "a/b;c=\"" + strings.Repeat("\U0001f600", 57) + "aaaaa", "MaxLength"},
+	} {
+		_, err := parser.Parse(tc.text)
+		switch refusal := err.(type) {
+		case *httpfield.MediaTypeConstraintError:
+			if string(refusal.Constraint) != tc.reason {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+		case *httpfield.MediaTypeSyntaxError:
+			if string(refusal.Reason) != tc.reason {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+		default:
+			t.Errorf("%s: %v", tc.name, err)
+		}
 	}
 }

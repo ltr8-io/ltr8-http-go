@@ -97,13 +97,13 @@ is.
 
 - `MarshalText` gives the canonical text. It refuses the zero `MediaType`, which is no media type,
   and so a field that may hold none is `omitzero`, or a pointer.
-- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 octets. It
-  judges the length before it copies or reads any octet. A refusal is the same
+- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 code
+  points. It judges the length before it copies any octet. A refusal is the same
   `*MediaTypeSyntaxError` or `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON
   `null` is no text, and `encoding/json` leaves the field as it was without calling it. It keeps
   nothing of the octets it is given.
-- **A media type of more than 1,024 octets, which a parser with a raised `MaxLength` can read, is
-  written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
+- **A media type of more than 1,024 code points, which a parser with a raised `MaxLength` can
+  read, is written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
   developer's explicit choice, and decoding a stranger's text makes none. A field that may hold one
   is a `string`, which that parser reads. The same goes for a field that takes text from a stranger
   under a lower limit.
@@ -171,9 +171,10 @@ name that repeats an earlier one being found after its own value and before what
 
 A minor version may add a reason; a caller that matches every reason keeps a default arm.
 
-A character beyond ASCII is counted as characters only to judge a name's length: an octet from 0x80
-to 0xBF counts nothing, and any other octet counts one, whether or not the octets are UTF-8. An
-index is that of the first octet of the character refused.
+A character beyond ASCII is counted as characters only to judge a name's length, and a text's, by
+ltr8-unicode-units: a well-formed character is one code point, and each maximal subpart of an
+ill-formed sequence is one (Unicode section 3.9), whether or not the octets are UTF-8. An index is
+that of the first octet of the character refused.
 
 The message of an error says what is wrong and where, and **quotes none of the text**. The error
 holds no text, and no media type, so it is safe to log:
@@ -187,7 +188,7 @@ _, err = httpfield.ParseMediaType("text/" + strings.Repeat("a", 1024))
 fmt.Println(err)
 // Output:
 // PARAMETER_NAME 17
-// httpfield: the text is longer than MaxLength
+// httpfield: the text is longer than MaxLength, in code points
 ```
 
 `ValidMediaType(text)` answers whether the text is read, and allocates nothing, for a text refused
@@ -201,8 +202,8 @@ admit nothing:
 
 | Option | Admits | Unset |
 |---|---|---|
-| `MinLength`, a `*int` | a text of at least this many octets, 0 or more | any length |
-| `MaxLength`, a `*int` | a text of at most this many octets, 1 to 8,192 | 1,024 |
+| `MinLength`, a `*int` | a text of at least this many code points, 0 or more | any length |
+| `MaxLength`, a `*int` | a text of at most this many code points, 1 to 8,192 | 1,024 |
 | `AllowParameters`, a `*bool` | where false, a media type with no parameter; `text/plain;` has none | true |
 | `Types`, a `[]string` | a media type whose type is one of the names, compared without ASCII case | any type |
 | `Suffixes`, a `[]string` | a subtype that is one of the names or ends in `+` and one of them, without case | any subtype |
@@ -216,12 +217,12 @@ admits once.
 
 The parser keeps its own copy of the lists, and changing a list afterwards changes nothing. **The
 parser beside an error of options is the zero `MediaTypeParser`**, which is also what
-`NewMediaTypeParser` makes of no option: it reads any media type of up to 1,024 octets. A caller who
-ignores the error has no option at all.
+`NewMediaTypeParser` makes of no option: it reads any media type of up to 1,024
+code points. A caller who ignores the error has no option at all.
 
-The length is the octets of the text as it is written, whitespace and quoting included, and is
-judged before any octet of the text is read: a text that is too long is refused for that, whatever
-else is wrong with it, with a `*MediaTypeConstraintError` that names `MinLength` or `MaxLength`.
+The length is the code points of the text as it is written, whitespace and quoting included, and is
+judged before the text is parsed: a text that is too long is refused for that, whatever else is
+wrong with it, with a `*MediaTypeConstraintError` that names `MinLength` or `MaxLength`.
 The default is 1,024, and a caller raises it to 8,192 at most. The limits are the library's and no
 standard's: RFC 9110 bounds no field value, and RFC 6838 only a name. A longer text takes a parser
 of one's own.
@@ -363,7 +364,11 @@ between the quotes as it is written, and not by the value it reads to: 4,000 cha
 
 ## Requirements
 
-Go 1.26 or later, and nothing else: the package uses the standard library alone.
+Go 1.26 or later. The package uses the standard library and one module of the ltr8 family,
+[`ltr8.io/unicode-units`](https://github.com/ltr8-io/ltr8-unicode-units-go) v1.0.0, which counts a
+text's code points against a limit. That module has no dependency of its own. A build of this
+module sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so that Go reads the module's `go-import`
+tag and clones it from GitHub, and asks no proxy about it.
 
 ## Building
 

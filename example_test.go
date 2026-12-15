@@ -43,7 +43,7 @@ func ExampleParseMediaType() {
 	fmt.Println(err)
 	// Output:
 	// PARAMETER_NAME 17
-	// httpfield: the text is longer than MaxLength
+	// httpfield: the text is longer than MaxLength, in code points
 }
 
 func ExampleMediaType_Equal() {
