@@ -21,7 +21,7 @@ type MediaTypeParserOptions struct {
 	// length.
 	MinLength *int
 	// MaxLength admits a text of at most this many code points, 1 to 8,192. Unset is 1,024. A text
-	// is judged by its length before any of it is read. Each ill-formed subpart of UTF-8 is one.
+	// is judged by its length before it is parsed. Each ill-formed subpart of UTF-8 is one.
 	MaxLength *int
 	// AllowParameters, where false, admits a media type with no parameter alone. A text such as
 	// "text/plain;" holds none. Unset is true.
