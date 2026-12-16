@@ -212,6 +212,7 @@ func countsFault(res *result) (problems []string) {
 // the other is found.
 func checkAgainstReadme(t *testing.T, readme string) {
 	t.Helper()
+	assertNoLimits(t, readme)
 	families := map[string]int{}
 	for _, m := range regexp.MustCompile("(?m)^\\| \\[`([^`]+)`\\]\\([^)]+\\) \\| ([0-9,]+) \\|").
 		FindAllStringSubmatch(readme, -1) {

@@ -5,6 +5,13 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+- Added: `Bound`, an exported field of `*MediaTypeConstraintError`: the `MinLength` or `MaxLength`
+  in code points that a length refusal held the text to, and -1 for the other options. It replaces
+  the unexported figure that only the message stated. `MediaTypeParserError` is an interface that
+  `*MediaTypeSyntaxError` and `*MediaTypeConstraintError` alone implement, the target of `errors.As`
+  for either. A later version may add a kind of refusal, so a switch over it has a default. The
+  conformance suite is pinned to the hub's `main` of 2026-12-16, which lists no limit of this
+  library. (`Refs ltr8-io/ltr8-http#42`)
 - Changed: **a text's length counts code points.** `MinLength` and `MaxLength` counted octets, and
   count code points, each ill-formed subpart of UTF-8 one and a character beyond U+FFFF one. The
   figures stay: 1,024 by default, 8,192 at most. A text of characters beyond ASCII that was

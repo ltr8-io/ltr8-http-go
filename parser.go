@@ -175,14 +175,14 @@ func (p MediaTypeParser) length(text string) (MediaTypeConstraint, int, bool) {
 // Suffixes. The value beside an error is the zero one.
 func (p MediaTypeParser) Parse(text string) (MediaType, error) {
 	if c, limit, bad := p.length(text); bad {
-		return MediaType{}, &MediaTypeConstraintError{Constraint: c, limit: limit}
+		return MediaType{}, &MediaTypeConstraintError{Constraint: c, Bound: limit}
 	}
 	sh, reason, index := judge(text)
 	if reason != "" {
 		return MediaType{}, &MediaTypeSyntaxError{Reason: reason, Index: index}
 	}
 	if c, bad := p.violation(text[:sh.slash], text[sh.slash+1:sh.subEnd], sh.parameters); bad {
-		return MediaType{}, &MediaTypeConstraintError{Constraint: c}
+		return MediaType{}, &MediaTypeConstraintError{Constraint: c, Bound: -1}
 	}
 	return build(text, sh), nil
 }

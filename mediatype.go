@@ -113,7 +113,7 @@ func (m MediaType) MarshalText() ([]byte, error) {
 // character, so the read refuses it.
 func (m *MediaType) UnmarshalText(text []byte) error {
 	if units.LongerThanCodePointsBytes(text, defaultMaxLength) {
-		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength, limit: defaultMaxLength}
+		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength, Bound: defaultMaxLength}
 	}
 	read, err := plain.Parse(string(text))
 	if err != nil {

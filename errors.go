@@ -122,23 +122,35 @@ const (
 type MediaTypeConstraintError struct {
 	// Constraint is the option that is broken.
 	Constraint MediaTypeConstraint
-	// limit is the MinLength or the MaxLength, in code points, that a length refusal states in its
-	// message. It is no field of the surface, and 0 where the error is not of a length the parser
-	// judged.
-	limit int
+	// Bound is the MinLength or the MaxLength, in code points, that a length refusal held the text
+	// to, and -1 where the constraint has none. It is the option's figure and nothing of the text.
+	// A caller that builds the error sets Bound, since Go's zero value is 0, and -1 means none.
+	Bound int
 }
+
+// A MediaTypeParserError is a refusal of a read: a [*MediaTypeSyntaxError] or a
+// [*MediaTypeConstraintError], and no other type implements it. A caller finds either with
+// errors.As and a pointer to a MediaTypeParserError. A later version may add a kind of refusal, so
+// a type switch over a MediaTypeParserError has a default.
+type MediaTypeParserError interface {
+	error
+	mediaTypeParserError()
+}
+
+func (*MediaTypeSyntaxError) mediaTypeParserError()     {}
+func (*MediaTypeConstraintError) mediaTypeParserError() {}
 
 // Error names the option that is broken.
 func (e *MediaTypeConstraintError) Error() string {
 	switch e.Constraint {
 	case MediaTypeConstraintMinLength:
-		if e.limit > 0 {
-			return "httpfield: the text is shorter than MinLength, which is " + strconv.Itoa(e.limit) + " code points"
+		if e.Bound >= 0 {
+			return "httpfield: the text is shorter than MinLength, which is " + strconv.Itoa(e.Bound) + " code points"
 		}
 		return "httpfield: the text is shorter than MinLength, in code points"
 	case MediaTypeConstraintMaxLength:
-		if e.limit > 0 {
-			return "httpfield: the text is longer than MaxLength, which is " + strconv.Itoa(e.limit) + " code points"
+		if e.Bound >= 0 {
+			return "httpfield: the text is longer than MaxLength, which is " + strconv.Itoa(e.Bound) + " code points"
 		}
 		return "httpfield: the text is longer than MaxLength, in code points"
 	case MediaTypeConstraintAllowParameters:
