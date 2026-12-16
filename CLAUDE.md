@@ -38,8 +38,8 @@ Five rules are the project's:
   `Refs ltr8-io/ltr8-http#N` and never close: an issue that names ports is closed at the hub, when
   its fix is released in every port it names. No issue is opened here, and no pull request is taken
   from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
-- **The version is the project's**, the same in every port. No file here holds one: a Go module's
-  version is its tag, and the owner agrees one first.
+- **The `MAJOR.MINOR` is the project's**, the same in every port, and the patch is this port's own.
+  No file here holds a version: a Go module's version is its tag, and the owner agrees one first.
 
 ## Build
 
@@ -93,11 +93,12 @@ CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`
 
 A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
 hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no tag
-is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**:
-no `go get`, `go install`, `go list -m` or `go mod download` of its path, and
+is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**: no
+`go get`, `go install`, `go list -m` or `go mod download` of its path, and
 `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` and `GOPROXY=off` are set in every command, and GOPRIVATE
-stays, since `ltr8.io/unicode-units` is read the same way. A Go port is tagged only when every
-port of the project is ready. The steps are the standards' `docs/port-setup.md`, Go, Release.
+stays, since `ltr8.io/unicode-units` is read the same way. A Go port is tagged with a minor or major
+version only when every port of the project is ready, and with a patch when it is ready itself. The
+steps are the standards' `docs/port-setup.md`, Go, Release.
 
 ## Conventions
 
