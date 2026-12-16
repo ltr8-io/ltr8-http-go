@@ -251,3 +251,32 @@ func TestMessagesOfWhatIsNotKnown(t *testing.T) {
 		}
 	}
 }
+
+// A MediaTypeParserError is a *MediaTypeSyntaxError or a *MediaTypeConstraintError, and a
+// length refusal holds its figure as Bound, any other constraint -1.
+func TestParserErrorAndBound(t *testing.T) {
+	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+		MinLength: new(5), MaxLength: new(9), AllowParameters: new(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]int{"a/b": 5, "abc/defghi": 9, "a/bcd;e=f": -1} {
+		_, err := parser.Parse(text)
+		var pe httpfield.MediaTypeParserError
+		if !errors.As(err, &pe) {
+			t.Fatalf("%q: %v is no MediaTypeParserError", text, err)
+		}
+		ce, ok := pe.(*httpfield.MediaTypeConstraintError)
+		if !ok || ce.Bound != want {
+			t.Errorf("%q: %#v, want Bound %d", text, pe, want)
+		}
+	}
+	_, err = parser.Parse("nonsense")
+	var pe httpfield.MediaTypeParserError
+	if !errors.As(err, &pe) {
+		t.Fatalf("%v", err)
+	}
+	if _, ok := pe.(*httpfield.MediaTypeSyntaxError); !ok {
+		t.Errorf("a %T", pe)
+	}
+}

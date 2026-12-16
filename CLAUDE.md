@@ -117,6 +117,8 @@ steps are the standards' `docs/port-setup.md`, Go, Release.
   comment is held by `TestLinesAreWithin100Columns`.
 - The least is public (`TestThePublicSurface`): a function can be added after 1.0.0 and not
   removed.
+- A refusal of a read is a `MediaTypeParserError`, which only the two error types implement, and a
+  length refusal holds its figure as `Bound`, -1 for the other options (`TestParserErrorAndBound`).
 
 ## Invariants
 

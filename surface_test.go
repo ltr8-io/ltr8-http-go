@@ -22,7 +22,7 @@ var wantSurface = []string{
 	"MediaType", "MediaType.Equal", "MediaType.MarshalText", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
 	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaType.UnmarshalText", "MediaTypeConstraint",
 	"MediaTypeConstraintAllowParameters", "MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
-	"MediaTypeConstraintError.Error", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
+	"MediaTypeConstraintError.Bound", "MediaTypeConstraintError.Error", "MediaTypeParserError", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
 	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes", "MediaTypeParser", "MediaTypeParser.Parse",
 	"MediaTypeParser.Valid", "MediaTypeParser.Violation", "MediaTypeParserOptions",
 	"MediaTypeParserOptions.AllowParameters", "MediaTypeParserOptions.MaxLength", "MediaTypeParserOptions.MinLength",
@@ -263,21 +263,18 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaTypeSyntaxError](), []field{
 			{"Reason", reflect.TypeFor[httpfield.MediaTypeReason]()}, {"Index", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeConstraintError](), []field{
-			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}}},
+			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}, {"Bound", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeParserOptions](), []field{
 			{"MinLength", reflect.TypeFor[*int]()}, {"MaxLength", reflect.TypeFor[*int]()},
 			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
 			{"Suffixes", reflect.TypeFor[[]string]()}}},
 	} {
-		// A field that is not exported is no part of the surface. The only one is the limit that
-		// a length refusal states in its message.
+		// A field that is not exported is no part of the surface, and there is none.
 		exported := 0
 		for field := range tc.typ.Fields() {
 			switch {
 			case field.IsExported():
 				exported++
-			case tc.typ == reflect.TypeFor[httpfield.MediaTypeConstraintError]() &&
-				field.Name == "limit" && field.Type == reflect.TypeFor[int]():
 			default:
 				t.Errorf("%v has the field %s, which is not exported", tc.typ, field.Name)
 			}

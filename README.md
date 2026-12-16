@@ -227,6 +227,13 @@ The default is 1,024, and a caller raises it to 8,192 at most. The limits are th
 standard's: RFC 9110 bounds no field value, and RFC 6838 only a name. A longer text takes a parser
 of one's own.
 
+A `*MediaTypeConstraintError` holds the figure the text was held to as `Bound`: the `MinLength` or
+the `MaxLength` in code points, and -1 for `AllowParameters`, `Types` and `Suffixes`, which have
+none. A caller who sets its own `MaxLength` tells by it which setting refused a text. A
+`*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a `MediaTypeParserError`, an
+interface that these two types alone implement: `errors.As` finds either by it, and a type switch
+over one has a `default`, since a later version may add a kind.
+
 A text that is a media type is then judged by `AllowParameters`, `Types` and `Suffixes` in that
 order, and the first it breaks is the refusal, a `*MediaTypeConstraintError` whose `Constraint` is
 that option's name:
