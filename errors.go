@@ -115,7 +115,7 @@ const (
 )
 
 // A MediaTypeConstraintError is the refusal of a text, or of a media type, by an option. The
-// refusal of a length is of the text, judged before any byte of it is read, so the text may be a
+// refusal of a length is of the text, judged before the text is parsed, so the text may be a
 // media type or not. The error holds nothing of the text and no media type, so it is safe to log:
 // a caller who wants the media type that an option refused reads the text with no option on the
 // media type, and asks [MediaTypeParser.Violation] which option it breaks.

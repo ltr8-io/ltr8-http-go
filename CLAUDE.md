@@ -93,12 +93,26 @@ CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`
 
 A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
 hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no tag
-is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**: no
-`go get`, `go install`, `go list -m` or `go mod download` of its path, and
-`GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` and `GOPROXY=off` are set in every command, and GOPRIVATE
-stays, since `ltr8.io/unicode-units` is read the same way. A Go port is tagged with a minor or major
-version only when every port of the project is ready, and with a patch when it is ready itself. The
-steps are the standards' `docs/port-setup.md`, Go, Release.
+is made here before that word, and until the tag **nothing asks the proxy or pkg.go.dev for this
+module**: no `go get`, `go install`, `go list -m` or `go mod download` of its path, here or
+elsewhere. `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` is set in CI and in every command run here,
+and stays after the release, since `ltr8.io/unicode-units` is read the same way, until the
+standards' setup notes take it out. A Go port is tagged with a minor or major version only when
+every port of the project is ready, and with a patch when it is ready itself.
+
+1. A pull request, the release change, heads the changelog's `## Unreleased` section with the
+   version and the day, `## <version> - <day>`, and gives the README its install line,
+   `go get ltr8.io/http@v<version>`, in place of "Nothing is released yet". No file of the build
+   changes, and `scripts/fetch-references.sh` already pins the hub commit tagged
+   `vMAJOR.MINOR.0`. What is wrong in it cannot be mended after the tag, the day among it.
+2. CI is green for the release change's merge commit on `main`, matched by its SHA, and that
+   commit, and no other, is tagged `v<version>`, on the owner's word. Pushing the tag is the owner's
+   own act. A workflow on the tag would come too late to refuse it, so there is none.
+3. After the tag, the proxy is asked once, which lists the version and brings it to pkg.go.dev:
+   `GOPROXY=proxy.golang.org go list -m ltr8.io/http@v<version>`. It is the one query of the proxy
+   this module takes.
+4. A tag is never moved or used again. A bad version is retracted, by a `retract` in the `go.mod`
+   of a later version, and not removed.
 
 ## Conventions
 

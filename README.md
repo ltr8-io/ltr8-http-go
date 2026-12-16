@@ -210,10 +210,10 @@ admit nothing:
 
 An option is a pointer or a slice, and unset where it is `nil`: `0` and `false` are values a caller
 sets, and `new(64)` writes one. A `Types` or `Suffixes` that is empty and not `nil` admits nothing,
-and so it is refused, as is a `MinLength` below 0, a `MaxLength` of 0 or above 8,192, a `MinLength`
-above the maximum (which is 1,024 where none is set), a `Types` name that is no `restricted-name`
-and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice admits what it
-admits once.
+and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 1 or above 8,192, a
+`MinLength` above the maximum (which is 1,024 where none is set), a `Types` name that is no
+`restricted-name` and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice
+admits what it admits once.
 
 The parser keeps its own copy of the lists, and changing a list afterwards changes nothing. **The
 parser beside an error of options is the zero `MediaTypeParser`**, which is also what
@@ -264,10 +264,10 @@ for _, text := range texts {
 // application/xml Suffixes
 ```
 
-**A refusal by an option holds no media type**, and neither does its message. The Java and the
-TypeScript ports hand it to a caller who takes it after all; this port's error holds nothing of the
-text, so that logging it, or printing it with `%+v`, shows none. A caller who wants the media type
-reads the text with no option on the media type, and asks `Violation` which option it breaks:
+**A refusal by an option holds no media type**, and neither does its message, in any port. The
+error holds nothing of the text, so that logging it, or printing it with `%+v`, shows none. A
+caller who wants the media type reads the text with no option on the media type, and asks
+`Violation` which option it breaks:
 
 ```go
 parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}})
@@ -394,9 +394,9 @@ between the quotes as it is written, and not by the value it reads to: 4,000 cha
 
 Go 1.26 or later. The package uses the standard library and one module of the ltr8 family,
 [`ltr8.io/unicode-units`](https://github.com/ltr8-io/ltr8-unicode-units-go) v1.0.0, which counts a
-text's code points against a limit. That module has no dependency of its own. A build of this
-module sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so that Go reads the module's `go-import`
-tag and clones it from GitHub, and asks no proxy about it.
+text's code points against a limit. That module has no dependency of its own. A caller sets
+nothing for either. This module's own build sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so
+that Go reads each module's `go-import` tag and clones it from GitHub, and asks no proxy about it.
 
 ## Building
 
