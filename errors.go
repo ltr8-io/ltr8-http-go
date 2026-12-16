@@ -124,7 +124,7 @@ type MediaTypeConstraintError struct {
 	Constraint MediaTypeConstraint
 	// Bound is the MinLength or the MaxLength, in code points, that a length refusal held the text
 	// to, and -1 where the constraint has none. It is the option's figure and nothing of the text.
-	// An error that a caller built, with no Bound set, holds 0.
+	// A caller that builds the error sets Bound, since Go's zero value is 0, and -1 means none.
 	Bound int
 }
 
@@ -144,12 +144,12 @@ func (*MediaTypeConstraintError) mediaTypeParserError() {}
 func (e *MediaTypeConstraintError) Error() string {
 	switch e.Constraint {
 	case MediaTypeConstraintMinLength:
-		if e.Bound > 0 {
+		if e.Bound >= 0 {
 			return "httpfield: the text is shorter than MinLength, which is " + strconv.Itoa(e.Bound) + " code points"
 		}
 		return "httpfield: the text is shorter than MinLength, in code points"
 	case MediaTypeConstraintMaxLength:
-		if e.Bound > 0 {
+		if e.Bound >= 0 {
 			return "httpfield: the text is longer than MaxLength, which is " + strconv.Itoa(e.Bound) + " code points"
 		}
 		return "httpfield: the text is longer than MaxLength, in code points"

@@ -211,8 +211,8 @@ Each is easy to break silently; the test that holds it is named.
   (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).
 - **A message is compared whole**, and quotes none of the text (`TestMessages`,
   `TestConstraintMessages`, and of a reason and a constraint that are not known,
-  `TestMessagesOfWhatIsNotKnown`). A length refusal's message states the limit, from an
-  unexported field that no caller sees (`TestALengthRefusalStatesTheLimit`). **No error holds the
+  `TestMessagesOfWhatIsNotKnown`). A length refusal's message states the limit, from
+  the exported `Bound` (`TestALengthRefusalStatesTheLimit`). **No error holds the
   text or a media type** (`TestErrorsHoldNoText`, and down every path
   `TestNoPathOfARefusalShowsTheText`: no character of the text, no code point's name, no octet). A
   refusal is the `*MediaTypeSyntaxError` or the `*MediaTypeConstraintError` itself, never wrapped
