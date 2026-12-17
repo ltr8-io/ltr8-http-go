@@ -94,12 +94,8 @@ CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`
 
 A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
 hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no tag
-is made here before that word, and until the tag **nothing asks the proxy or pkg.go.dev for this
-module**: no `go get`, `go install`, `go list -m` or `go mod download` of its path, here or
-elsewhere. `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` is set in CI and in every command run here,
-and stays after the release, since `ltr8.io/unicode-units` is read the same way, until the
-standards' setup notes take it out. A Go port is tagged with a minor or major version only when
-every port of the project is ready, and with a patch when it is ready itself.
+is made here before that word. A Go port is tagged with a minor or major version only when every
+port of the project is ready, and with a patch when it is ready itself.
 
 1. A pull request, the release change, heads the changelog's `## Unreleased` section with the
    version and the day, `## <version> - <day>`, and gives the README its install line,
