@@ -397,8 +397,8 @@ between the quotes as it is written, and not by the value it reads to: 4,000 cha
 Go 1.26 or later. The package uses the standard library and one module of the ltr8 family,
 [`ltr8.io/unicode-units`](https://github.com/ltr8-io/ltr8-unicode-units-go) v1.0.1, which counts a
 text's code points against a limit. That module has no dependency of its own. A caller sets
-nothing for either. This module's own build sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so
-that Go reads each module's `go-import` tag and clones it from GitHub, and asks no proxy about it.
+nothing for either, and nor does this module's own build: Go reads each module's `go-import` tag
+and fetches it through the proxy and the checksum database.
 
 ## Building
 
