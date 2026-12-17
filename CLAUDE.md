@@ -39,7 +39,8 @@ Five rules are the project's:
   its fix is released in every port it names. No issue is opened here, and no pull request is taken
   from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
 - **The `MAJOR.MINOR` is the project's**, the same in every port, and the patch is this port's own.
-  No file here holds a version: a Go module's version is its tag, and the owner agrees one first.
+  No file of the build holds this module's version: a Go module's version is its tag, and the
+  owner agrees one first.
 
 ## Build
 
@@ -116,7 +117,7 @@ every port of the project is ready, and with a patch when it is ready itself.
 
 ## Conventions
 
-- Go 1.26.0 and one dependency, `ltr8.io/unicode-units` at v1.0.0, for the tests too. It is of the
+- Go 1.26.0 and one dependency, `ltr8.io/unicode-units` at v1.0.1, for the tests too. It is of the
   ltr8 family, which the family's rule allows, and has none of its own. No `unsafe` but in
   `guard_test.go`, and no `reflect` outside the tests.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no

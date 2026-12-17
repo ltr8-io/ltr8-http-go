@@ -3,7 +3,7 @@
 What each version of `ltr8.io/http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 - Added: the first release, of the media type for Go (`Refs ltr8-io/ltr8-http#18`). The package
   `httpfield` reads the media type of RFC 9110 section 8.3.1 with the names of RFC 6838 and the
@@ -22,5 +22,5 @@ port; its patch is this port's own.
   two alone implement, the target of `errors.As` for either. A later version may add a kind of
   refusal, so a switch over it has a default. A refusal holds nothing of the text, and is safe to
   log. (`Refs ltr8-io/ltr8-http#42`)
-- Added: the module requires `ltr8.io/unicode-units` v1.0.0, which counts the code points and has
+- Added: the module requires `ltr8.io/unicode-units` v1.0.1, which counts the code points and has
   no dependency of its own.
