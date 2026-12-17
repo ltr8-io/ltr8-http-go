@@ -39,7 +39,8 @@ Five rules are the project's:
   its fix is released in every port it names. No issue is opened here, and no pull request is taken
   from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
 - **The `MAJOR.MINOR` is the project's**, the same in every port, and the patch is this port's own.
-  No file here holds a version: a Go module's version is its tag, and the owner agrees one first.
+  No file of the build holds this module's version: a Go module's version is its tag, and the
+  owner agrees one first.
 
 ## Build
 
