@@ -116,7 +116,7 @@ every port of the project is ready, and with a patch when it is ready itself.
 
 ## Conventions
 
-- Go 1.26.0 and one dependency, `ltr8.io/unicode-units` at v1.0.0, for the tests too. It is of the
+- Go 1.26.0 and one dependency, `ltr8.io/unicode-units` at v1.0.1, for the tests too. It is of the
   ltr8 family, which the family's rule allows, and has none of its own. No `unsafe` but in
   `guard_test.go`, and no `reflect` outside the tests.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
