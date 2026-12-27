@@ -213,10 +213,33 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 		MediaTypeReasonSubtypeCharacter); reason != "" {
 		return sh, reason, index
 	}
-	sh = shape{slash: slash, subEnd: subEnd, canonical: subEnd}
-	mask := uint32(len(table) - 1)
+	ps, reason, index := scanParameters(text, subEnd, table, false)
+	if reason != "" {
+		return sh, reason, index
+	}
+	return shape{slash: slash, subEnd: subEnd, parameters: ps.count, canonical: subEnd + ps.canonical}, "", 0
+}
 
-	p := subEnd
+// What a scan of the parameters of a media type or a media range finds.
+type parameters struct {
+	// count is the number of parameters, empty ones and a weight not counted.
+	count int
+	// canonical is the octets that the parameters add to the canonical text.
+	canonical int
+	// weightName is where the name of a parameter "q" begins, a media range's weight, and -1 where
+	// there is none; weightFrom and weightTo are where its value stands as written, quotes and all.
+	weightName, weightFrom, weightTo int
+}
+
+// scanParameters judges the parameters of text from p, the end of the subtype, by the order of the
+// contract's section The reasons: each wholly before the next, a name that repeats an earlier one
+// found after its own value. Of a media range, weight is true, and a parameter named "q" in any
+// case is its weight, judged where it stands as any other and found in the table as any other, so
+// that a second one repeats it, but counted in neither count nor canonical.
+func scanParameters[T text](text T, p int, table []uint16, weight bool) (ps parameters, reason MediaTypeReason, index int) {
+	n := len(text)
+	ps.weightName = -1
+	mask := uint32(len(table) - 1)
 	for {
 		q := p
 		for q < n && isOWS(text[q]) {
@@ -224,11 +247,11 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 		}
 		switch {
 		case q == n && p == q:
-			return sh, "", 0
+			return ps, "", 0
 		case q == n:
-			return sh, MediaTypeReasonTrailingWhitespace, p
+			return ps, MediaTypeReasonTrailingWhitespace, p
 		case text[q] != ';':
-			return sh, MediaTypeReasonSeparator, q
+			return ps, MediaTypeReasonSeparator, q
 		}
 		r := q + 1
 		for r < n && isOWS(text[r]) {
@@ -236,7 +259,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 		}
 		switch {
 		case r == n:
-			return sh, "", 0
+			return ps, "", 0
 		case text[r] == ';':
 			p = r
 			continue
@@ -247,11 +270,12 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 			r++
 		}
 		if r == start || r == n || text[r] != '=' {
-			return sh, MediaTypeReasonParameterName, r
+			return ps, MediaTypeReasonParameterName, r
 		}
 		nameLen := r - start
 		r++
 
+		vstart := r
 		written := 0
 		if r < n && text[r] == '"' {
 			open := r
@@ -259,7 +283,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 			decoded, escapes, bare := 0, 0, true
 			for closed := false; !closed; {
 				if r == n {
-					return sh, MediaTypeReasonUnclosedQuote, open
+					return ps, MediaTypeReasonUnclosedQuote, open
 				}
 				c := text[r]
 				switch {
@@ -268,7 +292,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 					r++
 				case c == '\\':
 					if r+1 == n || class[text[r+1]]&cPair == 0 {
-						return sh, MediaTypeReasonQuotedPair, r
+						return ps, MediaTypeReasonQuotedPair, r
 					}
 					d := text[r+1]
 					if d == '"' || d == '\\' {
@@ -278,7 +302,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 					decoded++
 					r += 2
 				case class[c]&cQdtext == 0:
-					return sh, MediaTypeReasonQuotedCharacter, r
+					return ps, MediaTypeReasonQuotedCharacter, r
 				default:
 					bare = bare && class[c]&cToken != 0
 					decoded++
@@ -295,7 +319,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 				r++
 			}
 			if r == first {
-				return sh, MediaTypeReasonNoValue, r
+				return ps, MediaTypeReasonNoValue, r
 			}
 			written = r - first
 		}
@@ -311,11 +335,15 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 				break
 			}
 			if equalName(text, int(held)-1, start) {
-				return sh, MediaTypeReasonDuplicateParameter, start
+				return ps, MediaTypeReasonDuplicateParameter, start
 			}
 		}
-		sh.parameters++
-		sh.canonical += 1 + nameLen + 1 + written
+		if weight && nameLen == 1 && fold(text[start]) == 'q' {
+			ps.weightName, ps.weightFrom, ps.weightTo = start, vstart, r
+		} else {
+			ps.count++
+			ps.canonical += 1 + nameLen + 1 + written
+		}
 		p = r
 	}
 }

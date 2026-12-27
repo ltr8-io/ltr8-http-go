@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"iter"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -45,11 +46,51 @@ var wantSurface = []string{
 	"MediaTypeSyntaxError.Error", "MediaTypeSyntaxError.Index", "MediaTypeSyntaxError.Reason", "NewMediaTypeFormat",
 	"ParseMediaTypeValue", "ParseMediaTypeValueBytes", "ParseMediaTypeValueRange", "StandardMediaType",
 	"TryParseMediaTypeValue", "TryParseMediaTypeValueBytes", "TryParseMediaTypeValueRange", "ValidMediaTypeName",
+
+	// The field grammar of RFC 9110 section 5.
+	"AppendTokenOrQuotedString", "FieldReason", "FieldReasonAfterClosingQuote", "FieldReasonBeyondASCII",
+	"FieldReasonCRLFOrNUL", "FieldReasonControl", "FieldReasonLeadingWhitespace", "FieldReasonNoOpeningQuote",
+	"FieldReasonQuotedCharacter", "FieldReasonQuotedPair", "FieldReasonTrailingWhitespace",
+	"FieldReasonUnclosedQuote", "FieldSyntaxError", "FieldSyntaxError.Error", "FieldSyntaxError.Index",
+	"FieldSyntaxError.Reason", "IsOWSChar", "IsTchar", "ListElementEnd", "ListElementStart", "OWSEnd", "OWSStart",
+	"ParseFieldValue", "ParseFieldValueBytes", "ParseFieldValueRange", "ParseQuotedString", "ParseQuotedStringBytes",
+	"ParseQuotedStringRange", "TokenEnd", "TokenStart", "TryParseFieldValue", "TryParseFieldValueBytes",
+	"TryParseFieldValueRange", "TryParseQuotedString", "TryParseQuotedStringBytes", "TryParseQuotedStringRange",
+	"ValidFieldName", "ValidFieldNameBytes", "ValidFieldNameRange", "ValidFieldValue", "ValidFieldValueBytes",
+	"ValidFieldValueRange", "ValidQuotedString", "ValidQuotedStringBytes", "ValidQuotedStringRange", "ValidToken",
+	"ValidTokenBytes", "ValidTokenRange",
+
+	// Accept, RFC 9110 section 12.5.1.
+	"Accept", "Accept.Equal", "Accept.Ranges", "Accept.String", "Accept.Weight", "AcceptConstraint",
+	"AcceptConstraintError", "AcceptConstraintError.Bound", "AcceptConstraintError.Constraint",
+	"AcceptConstraintError.Error", "AcceptConstraintMaxLength", "AcceptConstraintMinLength", "AcceptFormat",
+	"AcceptFormat.Append", "AcceptFormat.AppendMediaRange", "AcceptFormat.AppendString", "AcceptFormat.MaxLength",
+	"AcceptFormat.MinLength", "AcceptFormat.Parse", "AcceptFormat.ParseBytes", "AcceptFormat.ParseMediaRange",
+	"AcceptFormat.ParseMediaRangeBytes", "AcceptFormat.ParseMediaRangeRange", "AcceptFormat.ParseRange",
+	"AcceptFormat.ParseString", "AcceptFormat.ParseStringBytes", "AcceptFormat.ParseStringRange",
+	"AcceptFormat.TryParse", "AcceptFormat.TryParseBytes", "AcceptFormat.TryParseMediaRange",
+	"AcceptFormat.TryParseMediaRangeBytes", "AcceptFormat.TryParseMediaRangeRange", "AcceptFormat.TryParseRange",
+	"AcceptFormat.TryParseString", "AcceptFormat.TryParseStringBytes", "AcceptFormat.TryParseStringRange",
+	"AcceptFormat.Valid", "AcceptFormat.ValidBytes", "AcceptFormat.ValidMediaRange",
+	"AcceptFormat.ValidMediaRangeBytes", "AcceptFormat.ValidMediaRangeRange", "AcceptFormat.ValidRange",
+	"AcceptFormat.Writable", "AcceptFormat.WritableMediaRange", "AcceptFormat.WritableString", "AcceptOptions",
+	"AcceptOptions.MaxLength", "AcceptOptions.MinLength", "AcceptOptions.ReadRefusal", "AcceptOptions.WriteRefusal",
+	"AcceptParserError", "AcceptReadRefusal", "AcceptReason", "AcceptReasonDuplicateParameter",
+	"AcceptReasonNoSlash", "AcceptReasonNoValue", "AcceptReasonParameterName", "AcceptReasonQuotedCharacter",
+	"AcceptReasonQuotedPair", "AcceptReasonSeparator", "AcceptReasonSubtypeCharacter", "AcceptReasonSubtypeLength",
+	"AcceptReasonTrailingWhitespace", "AcceptReasonTypeCharacter", "AcceptReasonTypeLength",
+	"AcceptReasonUnclosedQuote", "AcceptReasonWeight", "AcceptSyntaxError", "AcceptSyntaxError.Error",
+	"AcceptSyntaxError.Index", "AcceptSyntaxError.Reason", "AcceptWriteRefusal", "MediaRange", "MediaRange.Equal",
+	"MediaRange.Matches", "MediaRange.Parameter", "MediaRange.Parameters", "MediaRange.String",
+	"MediaRange.Subtype", "MediaRange.Type", "MediaRange.Weight", "NewAcceptFormat", "StandardAccept",
 }
 
 type (
 	mt  = httpfield.MediaType
 	mtf = httpfield.MediaTypeFormat
+	ac  = httpfield.Accept
+	mr  = httpfield.MediaRange
+	af  = httpfield.AcceptFormat
 )
 
 // What the signatures are, which compile or do not.
@@ -102,6 +143,95 @@ var (
 	_ encoding.TextUnmarshaler                                                 = (*mt)(nil)
 )
 
+// The field grammar's signatures.
+var (
+	_ func(rune) bool                               = httpfield.IsTchar
+	_ func(rune) bool                               = httpfield.IsOWSChar
+	_ func(string) bool                             = httpfield.ValidToken
+	_ func(string, int, int) bool                   = httpfield.ValidTokenRange
+	_ func([]byte, int, int) bool                   = httpfield.ValidTokenBytes
+	_ func(string) bool                             = httpfield.ValidFieldName
+	_ func(string, int, int) bool                   = httpfield.ValidFieldNameRange
+	_ func([]byte, int, int) bool                   = httpfield.ValidFieldNameBytes
+	_ func(string, int, int) int                    = httpfield.TokenEnd
+	_ func(string, int, int) int                    = httpfield.TokenStart
+	_ func(string, int, int) int                    = httpfield.OWSEnd
+	_ func(string, int, int) int                    = httpfield.OWSStart
+	_ func(string, int, int) int                    = httpfield.ListElementStart
+	_ func(string, int, int) int                    = httpfield.ListElementEnd
+	_ func(string) (string, error)                  = httpfield.ParseQuotedString
+	_ func(string, int, int) (string, error)        = httpfield.ParseQuotedStringRange
+	_ func([]byte, int, int) (string, error)        = httpfield.ParseQuotedStringBytes
+	_ func(string) (string, bool)                   = httpfield.TryParseQuotedString
+	_ func(string, int, int) (string, bool)         = httpfield.TryParseQuotedStringRange
+	_ func([]byte, int, int) (string, bool)         = httpfield.TryParseQuotedStringBytes
+	_ func(string) bool                             = httpfield.ValidQuotedString
+	_ func(string, int, int) bool                   = httpfield.ValidQuotedStringRange
+	_ func([]byte, int, int) bool                   = httpfield.ValidQuotedStringBytes
+	_ func([]byte, string) ([]byte, error)          = httpfield.AppendTokenOrQuotedString
+	_ func(string) (string, error)                  = httpfield.ParseFieldValue
+	_ func(string, int, int) (string, error)        = httpfield.ParseFieldValueRange
+	_ func([]byte, int, int) (string, error)        = httpfield.ParseFieldValueBytes
+	_ func(string) (string, bool)                   = httpfield.TryParseFieldValue
+	_ func(string, int, int) (string, bool)         = httpfield.TryParseFieldValueRange
+	_ func([]byte, int, int) (string, bool)         = httpfield.TryParseFieldValueBytes
+	_ func(string) bool                             = httpfield.ValidFieldValue
+	_ func(string, int, int) bool                   = httpfield.ValidFieldValueRange
+	_ func([]byte, int, int) bool                   = httpfield.ValidFieldValueBytes
+	_ func(*httpfield.FieldSyntaxError) string      = (*httpfield.FieldSyntaxError).Error
+	_ func(httpfield.AcceptOptions) (*af, error)    = httpfield.NewAcceptFormat
+	_ *af                                           = httpfield.StandardAccept
+	_ func(*af, string) (ac, error)                 = (*af).Parse
+	_ func(*af, string, int, int) (ac, error)       = (*af).ParseRange
+	_ func(*af, []byte, int, int) (ac, error)       = (*af).ParseBytes
+	_ func(*af, string) (ac, bool)                  = (*af).TryParse
+	_ func(*af, string, int, int) (ac, bool)        = (*af).TryParseRange
+	_ func(*af, []byte, int, int) (ac, bool)        = (*af).TryParseBytes
+	_ func(*af, string) (mr, error)                 = (*af).ParseMediaRange
+	_ func(*af, string, int, int) (mr, error)       = (*af).ParseMediaRangeRange
+	_ func(*af, []byte, int, int) (mr, error)       = (*af).ParseMediaRangeBytes
+	_ func(*af, string) (mr, bool)                  = (*af).TryParseMediaRange
+	_ func(*af, string, int, int) (mr, bool)        = (*af).TryParseMediaRangeRange
+	_ func(*af, []byte, int, int) (mr, bool)        = (*af).TryParseMediaRangeBytes
+	_ func(*af, string) (string, error)             = (*af).ParseString
+	_ func(*af, string, int, int) (string, error)   = (*af).ParseStringRange
+	_ func(*af, []byte, int, int) (string, error)   = (*af).ParseStringBytes
+	_ func(*af, string) (string, bool)              = (*af).TryParseString
+	_ func(*af, string, int, int) (string, bool)    = (*af).TryParseStringRange
+	_ func(*af, []byte, int, int) (string, bool)    = (*af).TryParseStringBytes
+	_ func(*af, string) bool                        = (*af).Valid
+	_ func(*af, string, int, int) bool              = (*af).ValidRange
+	_ func(*af, []byte, int, int) bool              = (*af).ValidBytes
+	_ func(*af, string) bool                        = (*af).ValidMediaRange
+	_ func(*af, string, int, int) bool              = (*af).ValidMediaRangeRange
+	_ func(*af, []byte, int, int) bool              = (*af).ValidMediaRangeBytes
+	_ func(*af, []byte, ac) ([]byte, error)         = (*af).Append
+	_ func(*af, []byte, mr) ([]byte, error)         = (*af).AppendMediaRange
+	_ func(*af, []byte, string) ([]byte, error)     = (*af).AppendString
+	_ func(*af, ac) bool                            = (*af).Writable
+	_ func(*af, mr) bool                            = (*af).WritableMediaRange
+	_ func(*af, string) bool                        = (*af).WritableString
+	_ func(*af) int64                               = (*af).MinLength
+	_ func(*af) int64                               = (*af).MaxLength
+	_ func(ac) iter.Seq[mr]                         = ac.Ranges
+	_ func(ac, mt) int                              = ac.Weight
+	_ func(ac, ac) bool                             = ac.Equal
+	_ func(ac) string                               = ac.String
+	_ func(mr) string                               = mr.Type
+	_ func(mr) string                               = mr.Subtype
+	_ func(mr) iter.Seq2[string, string]            = mr.Parameters
+	_ func(mr, string) (string, bool)               = mr.Parameter
+	_ func(mr) int                                  = mr.Weight
+	_ func(mr, mt) bool                             = mr.Matches
+	_ func(mr, mr) bool                             = mr.Equal
+	_ func(mr) string                               = mr.String
+	_ func(*httpfield.AcceptSyntaxError) string     = (*httpfield.AcceptSyntaxError).Error
+	_ func(*httpfield.AcceptConstraintError) string = (*httpfield.AcceptConstraintError).Error
+	_ httpfield.AcceptParserError                   = (*httpfield.AcceptSyntaxError)(nil)
+	_ httpfield.AcceptParserError                   = (*httpfield.AcceptConstraintError)(nil)
+	_ error                                         = (*httpfield.FieldSyntaxError)(nil)
+)
+
 // The refusals' methods are these, by name and signature, and a type of a caller's that holds
 // them is a refusal.
 type (
@@ -129,6 +259,23 @@ var (
 	_ httpfield.MediaTypeWriteRefusal = writeRefusal{}
 )
 
+type (
+	acceptReadRefusal  struct{}
+	acceptWriteRefusal struct{}
+)
+
+func (acceptReadRefusal) Syntax(string, int, int, *af, httpfield.AcceptReason, int) error { return nil }
+func (acceptReadRefusal) Length(string, int, int, *af, httpfield.AcceptConstraint, int64, int64) error {
+	return nil
+}
+func (acceptWriteRefusal) Syntax(string, *af, httpfield.AcceptReason, int) error      { return nil }
+func (acceptWriteRefusal) Length(*af, httpfield.AcceptConstraint, int64, int64) error { return nil }
+
+var (
+	_ httpfield.AcceptReadRefusal  = acceptReadRefusal{}
+	_ httpfield.AcceptWriteRefusal = acceptWriteRefusal{}
+)
+
 // Each refusal has exactly these methods, so that a caller's own type of them is one.
 func TestTheRefusalsMethods(t *testing.T) {
 	for _, tc := range []struct {
@@ -137,6 +284,8 @@ func TestTheRefusalsMethods(t *testing.T) {
 	}{
 		{reflect.TypeFor[httpfield.MediaTypeReadRefusal](), []string{"Constraint", "Length", "Syntax"}},
 		{reflect.TypeFor[httpfield.MediaTypeWriteRefusal](), []string{"Constraint", "Length", "Syntax"}},
+		{reflect.TypeFor[httpfield.AcceptReadRefusal](), []string{"Length", "Syntax"}},
+		{reflect.TypeFor[httpfield.AcceptWriteRefusal](), []string{"Length", "Syntax"}},
 	} {
 		var got []string
 		for i := range tc.typ.NumMethod() {
@@ -151,7 +300,12 @@ func TestTheRefusalsMethods(t *testing.T) {
 // No two reads of one shape answer one type, and no two writes, so that a caller who binds by the
 // signature finds one: the checks and the quiet reads, which answer a bool, apart.
 func TestNoTwoReadsShareAShape(t *testing.T) {
-	typ := reflect.TypeFor[*httpfield.MediaTypeFormat]()
+	for _, typ := range []reflect.Type{reflect.TypeFor[*httpfield.MediaTypeFormat](), reflect.TypeFor[*httpfield.AcceptFormat]()} {
+		noTwoShare(t, typ)
+	}
+}
+
+func noTwoShare(t *testing.T, typ reflect.Type) {
 	seen := map[reflect.Type]string{}
 	for i := range typ.NumMethod() {
 		m := typ.Method(i)
@@ -328,6 +482,17 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaTypeReadRefusal](), reflect.Interface, "MediaTypeReadRefusal"},
 		{reflect.TypeFor[httpfield.MediaTypeWriteRefusal](), reflect.Interface, "MediaTypeWriteRefusal"},
 		{reflect.TypeFor[httpfield.MediaTypeValue[int]](), reflect.Func, "MediaTypeValue[int]"},
+		{reflect.TypeFor[httpfield.FieldReason](), reflect.String, "FieldReason"},
+		{reflect.TypeFor[httpfield.FieldSyntaxError](), reflect.Struct, "FieldSyntaxError"},
+		{reflect.TypeFor[httpfield.AcceptReason](), reflect.String, "AcceptReason"},
+		{reflect.TypeFor[httpfield.AcceptConstraint](), reflect.String, "AcceptConstraint"},
+		{reflect.TypeFor[httpfield.Accept](), reflect.Struct, "Accept"},
+		{reflect.TypeFor[httpfield.MediaRange](), reflect.Struct, "MediaRange"},
+		{reflect.TypeFor[httpfield.AcceptFormat](), reflect.Struct, "AcceptFormat"},
+		{reflect.TypeFor[httpfield.AcceptOptions](), reflect.Struct, "AcceptOptions"},
+		{reflect.TypeFor[httpfield.AcceptReadRefusal](), reflect.Interface, "AcceptReadRefusal"},
+		{reflect.TypeFor[httpfield.AcceptWriteRefusal](), reflect.Interface, "AcceptWriteRefusal"},
+		{reflect.TypeFor[httpfield.AcceptParserError](), reflect.Interface, "AcceptParserError"},
 	} {
 		if tc.typ.Kind() != tc.kind || tc.typ.PkgPath() != path || tc.typ.Name() != tc.name {
 			t.Errorf("%v is %v, named %q of %q", tc.typ, tc.typ.Kind(), tc.typ.Name(), tc.typ.PkgPath())
@@ -349,14 +514,39 @@ func TestTheKindOfEachName(t *testing.T) {
 			t.Errorf("%v is a %T", c, c)
 		}
 	}
+	for _, c := range []any{httpfield.FieldReasonLeadingWhitespace, httpfield.FieldReasonTrailingWhitespace,
+		httpfield.FieldReasonCRLFOrNUL, httpfield.FieldReasonControl, httpfield.FieldReasonBeyondASCII,
+		httpfield.FieldReasonNoOpeningQuote, httpfield.FieldReasonUnclosedQuote, httpfield.FieldReasonQuotedPair,
+		httpfield.FieldReasonQuotedCharacter, httpfield.FieldReasonAfterClosingQuote} {
+		if reflect.TypeOf(c) != reflect.TypeFor[httpfield.FieldReason]() {
+			t.Errorf("%v is a %T", c, c)
+		}
+	}
+	for _, c := range []any{httpfield.AcceptReasonNoSlash, httpfield.AcceptReasonTypeLength,
+		httpfield.AcceptReasonTypeCharacter, httpfield.AcceptReasonSubtypeLength, httpfield.AcceptReasonSubtypeCharacter,
+		httpfield.AcceptReasonTrailingWhitespace, httpfield.AcceptReasonSeparator, httpfield.AcceptReasonParameterName,
+		httpfield.AcceptReasonUnclosedQuote, httpfield.AcceptReasonQuotedPair, httpfield.AcceptReasonQuotedCharacter,
+		httpfield.AcceptReasonNoValue, httpfield.AcceptReasonDuplicateParameter, httpfield.AcceptReasonWeight} {
+		if reflect.TypeOf(c) != reflect.TypeFor[httpfield.AcceptReason]() {
+			t.Errorf("%v is a %T", c, c)
+		}
+	}
+	for _, c := range []any{httpfield.AcceptConstraintMinLength, httpfield.AcceptConstraintMaxLength} {
+		if reflect.TypeOf(c) != reflect.TypeFor[httpfield.AcceptConstraint]() {
+			t.Errorf("%v is a %T", c, c)
+		}
+	}
 	errorType := reflect.TypeFor[error]()
 	for _, value := range []any{httpfield.MediaTypeSyntaxError{}, httpfield.MediaTypeConstraintError{}, httpfield.MediaType{},
-		httpfield.MediaTypeFormat{}, httpfield.MediaTypeOptions{}} {
+		httpfield.MediaTypeFormat{}, httpfield.MediaTypeOptions{}, httpfield.FieldSyntaxError{},
+		httpfield.AcceptSyntaxError{}, httpfield.AcceptConstraintError{}, httpfield.Accept{}, httpfield.MediaRange{},
+		httpfield.AcceptFormat{}, httpfield.AcceptOptions{}} {
 		if reflect.TypeOf(value).Implements(errorType) {
 			t.Errorf("a %T as a value is an error: only its pointer is", value)
 		}
 	}
-	for _, value := range []any{&httpfield.MediaTypeSyntaxError{}, &httpfield.MediaTypeConstraintError{}} {
+	for _, value := range []any{&httpfield.MediaTypeSyntaxError{}, &httpfield.MediaTypeConstraintError{},
+		&httpfield.FieldSyntaxError{}, &httpfield.AcceptSyntaxError{}, &httpfield.AcceptConstraintError{}} {
 		if !reflect.TypeOf(value).Implements(errorType) {
 			t.Errorf("a %T is no error", value)
 		}
@@ -382,6 +572,16 @@ func TestTheKindOfEachName(t *testing.T) {
 			{"Suffixes", reflect.TypeFor[[]string]()},
 			{"ReadRefusal", reflect.TypeFor[httpfield.MediaTypeReadRefusal]()},
 			{"WriteRefusal", reflect.TypeFor[httpfield.MediaTypeWriteRefusal]()}}},
+		{reflect.TypeFor[httpfield.FieldSyntaxError](), []field{
+			{"Reason", reflect.TypeFor[httpfield.FieldReason]()}, {"Index", reflect.TypeFor[int]()}}},
+		{reflect.TypeFor[httpfield.AcceptSyntaxError](), []field{
+			{"Reason", reflect.TypeFor[httpfield.AcceptReason]()}, {"Index", reflect.TypeFor[int]()}}},
+		{reflect.TypeFor[httpfield.AcceptConstraintError](), []field{
+			{"Constraint", reflect.TypeFor[httpfield.AcceptConstraint]()}, {"Bound", reflect.TypeFor[int64]()}}},
+		{reflect.TypeFor[httpfield.AcceptOptions](), []field{
+			{"MinLength", reflect.TypeFor[*int64]()}, {"MaxLength", reflect.TypeFor[*int64]()},
+			{"ReadRefusal", reflect.TypeFor[httpfield.AcceptReadRefusal]()},
+			{"WriteRefusal", reflect.TypeFor[httpfield.AcceptWriteRefusal]()}}},
 	} {
 		// A field that is not exported is no part of the surface, and there is none.
 		exported := 0
@@ -406,7 +606,8 @@ func TestTheKindOfEachName(t *testing.T) {
 	}
 	// A MediaType and a MediaTypeFormat show no field: each is made by a read or by a function, and
 	// a field that a caller could set would let it make a value that no read gives.
-	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaType](), reflect.TypeFor[httpfield.MediaTypeFormat]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaType](), reflect.TypeFor[httpfield.MediaTypeFormat](),
+		reflect.TypeFor[httpfield.Accept](), reflect.TypeFor[httpfield.MediaRange](), reflect.TypeFor[httpfield.AcceptFormat]()} {
 		for field := range typ.Fields() {
 			if field.IsExported() || field.Anonymous {
 				t.Errorf("%v field %s is exported or embedded", typ, field.Name)
@@ -415,8 +616,11 @@ func TestTheKindOfEachName(t *testing.T) {
 	}
 	// A MediaTypeFormat is not comparable either: two formats of different options may admit the
 	// same texts, and == would tell them apart.
-	if reflect.TypeFor[httpfield.MediaTypeFormat]().Comparable() {
-		t.Error("a MediaTypeFormat is comparable")
+	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaTypeFormat](), reflect.TypeFor[httpfield.AcceptFormat](),
+		reflect.TypeFor[httpfield.Accept](), reflect.TypeFor[httpfield.MediaRange]()} {
+		if typ.Comparable() {
+			t.Errorf("a %v is comparable", typ)
+		}
 	}
 	// A MediaType holds a slice, which is why == does not compile: a guard of [0]func() does not
 	// stand in its place, and a field of a type that == takes would make it compile.
@@ -439,6 +643,20 @@ func TestTheKindOfEachName(t *testing.T) {
 			"WritableParts", "WritableString"}},
 		{reflect.TypeFor[*httpfield.MediaTypeSyntaxError](), []string{"Error"}},
 		{reflect.TypeFor[*httpfield.MediaTypeConstraintError](), []string{"Error"}},
+		{reflect.TypeFor[httpfield.Accept](), []string{"Equal", "Ranges", "String", "Weight"}},
+		{reflect.TypeFor[httpfield.MediaRange](), []string{"Equal", "Matches", "Parameter", "Parameters", "String",
+			"Subtype", "Type", "Weight"}},
+		{reflect.TypeFor[httpfield.AcceptFormat](), nil},
+		{reflect.TypeFor[*httpfield.AcceptFormat](), []string{"Append", "AppendMediaRange", "AppendString",
+			"MaxLength", "MinLength", "Parse", "ParseBytes", "ParseMediaRange", "ParseMediaRangeBytes",
+			"ParseMediaRangeRange", "ParseRange", "ParseString", "ParseStringBytes", "ParseStringRange", "TryParse",
+			"TryParseBytes", "TryParseMediaRange", "TryParseMediaRangeBytes", "TryParseMediaRangeRange",
+			"TryParseRange", "TryParseString", "TryParseStringBytes", "TryParseStringRange", "Valid", "ValidBytes",
+			"ValidMediaRange", "ValidMediaRangeBytes", "ValidMediaRangeRange", "ValidRange", "Writable",
+			"WritableMediaRange", "WritableString"}},
+		{reflect.TypeFor[*httpfield.FieldSyntaxError](), []string{"Error"}},
+		{reflect.TypeFor[*httpfield.AcceptSyntaxError](), []string{"Error"}},
+		{reflect.TypeFor[*httpfield.AcceptConstraintError](), []string{"Error"}},
 	} {
 		var got []string
 		for i := range tc.typ.NumMethod() {

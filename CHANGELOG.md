@@ -57,8 +57,34 @@ What it must change:
   `*MediaTypeSyntaxError` of `NO_SLASH` at -1, and 1.0.0 with an error of its own. `UnmarshalText`
   is unchanged.
 
-No answer of a read changed: every text is read or refused as 1.0.0 read or refused it, for the
-same reason at the same index.
+No answer of a read of a media type changed: every text is read or refused as 1.0.0 read or
+refused it, for the same reason at the same index.
+
+What it gains besides, as the Java port's `FieldGrammar` and `AcceptFormat` hold, and as the hub's
+suite states, at ltr8-io/ltr8-http@adb5e5b:
+
+- RFC 9110 section 5's grammar of a field, as functions over a text, a range of one or a range of a
+  `[]byte`: `IsTchar`, `ValidToken`, `TokenEnd` and `TokenStart` of a token; `IsOWSChar`, `OWSEnd`
+  and `OWSStart` of a field's whitespace; `ValidFieldName`; `ParseQuotedString`, its `TryParse` and
+  `Valid` of a quoted string; `AppendTokenOrQuotedString`, which writes a value as a token or
+  quoted; `ParseFieldValue`, its `TryParse` and `Valid` of a field value; and `ListElementStart` and
+  `ListElementEnd`, section 5.6.1's list walked in place. Nothing beyond ASCII is read. A refusal is
+  a `*FieldSyntaxError`, of a `FieldReason` of ten and an index, and is no `MediaTypeParserError`.
+- A media type reads and writes its parameters through the same code. No answer changes.
+- `Accept`, the value of RFC 9110's `Accept` field, its `MediaRange`s in the field's order, read by
+  the list rule; `Weight(m)` is the weight it gives a media type by section 12.5.1, 0 where no range
+  matches. `MediaRange` is `*/*`, `type/*` or `type/subtype` with parameters and its weight, a
+  `qvalue` in thousandths, and `Matches(m)` says whether it covers a media type.
+- `AcceptFormat`, made by `NewAcceptFormat` from `AcceptOptions`, `MinLength`, `MaxLength`,
+  `ReadRefusal` and `WriteRefusal`, and `StandardAccept`: the reads of a media type's shapes, of an
+  `Accept`, of one `MediaRange` and of the text as given, and the writes `Append`,
+  `AppendMediaRange` and `AppendString`, with `Writable`, `WritableMediaRange` and
+  `WritableString`. `AcceptReadRefusal` and `AcceptWriteRefusal` have `Syntax` and `Length`.
+- The refusals of `Accept`: `*AcceptSyntaxError`, of an `AcceptReason` of fourteen and an index, and
+  `*AcceptConstraintError`, of an `AcceptConstraint` and its `Bound`, an `int64`; the interface
+  `AcceptParserError` that the two alone implement. A refusal holds nothing of the text.
+- A media type answers as it did: it refuses a media range with `MEDIA_RANGE`, and a parameter named
+  `q` is its parameter like any other.
 
 ## 1.0.0 - 2026-12-17
 

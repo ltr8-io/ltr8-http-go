@@ -1,16 +1,20 @@
-# ltr8-http-go - the media type of an HTTP field
+# ltr8-http-go - HTTP field values: the media type, the field grammar and Accept
 
 A Go package, `httpfield`, that reads the media type of RFC 9110 section 8.3.1 with the names of
 RFC 6838 section 4.2 and the structured syntax suffix of RFC 6839, strictly, writes one canonical
-text for it, and holds a read and a write to a length and to options.
+text for it, and holds a read and a write to a length and to options. It answers the questions of
+RFC 9110 section 5's grammar of a field, and reads and writes an Accept field, section 12.5.1.
 
 `scan.go` judges a text by the contract's order, over a `string` or a `[]byte` alike, and answers a
 reason and an index, and allocates nothing. `mediatype.go` holds the `MediaType` and `build`, which
 makes one of a text that `scan` passed. `format.go` holds the options, the `MediaTypeFormat`, its
-reads and writes, and the two refusal interfaces, and `errors.go` the library's errors. Its one
-dependency is `ltr8.io/unicode-units`, which counts a text's code points against a limit and judges
-a name's length; a text is a `string` or a `[]byte`, and the package never hands a read to the
-host's. `mime.ParseMediaType` takes texts that the RFCs refuse, and refuses some that they allow
+reads and writes, and the two refusal interfaces, and `errors.go` the library's errors. `field.go`
+holds the field grammar: tokens, whitespace, quoted strings, the list rule and a field value.
+`accept.go` holds the `MediaRange`, the `Accept` and the `AcceptFormat`, whose scan of an element is
+the media type's parameters with the weight taken out. Its one dependency is
+`ltr8.io/unicode-units`, which counts a text's code points against a limit and judges a name's
+length; a text is a `string` or a `[]byte`, and the package never hands a read to the host's.
+`mime.ParseMediaType` takes texts that the RFCs refuse, and refuses some that they allow
 (`README.md`, What `mime` reads).
 
 `README.md` is the account a consumer reads.
@@ -137,9 +141,10 @@ port of the project is ready, and with a patch when it is ready itself.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes**, but the 7 of a lone surrogate (`TestHub`). The
-  port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has none.
-  It has `octets`, since a string holds any octets, and runs those 310, and the 2 that state an
+- **Every case of the hub's suite runs and passes**, but the 385 of a lone surrogate (`TestHub`).
+  The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
+  none. It has `octets`, since a string holds any octets, and runs those 471, and
+  `QUOTED_CHARACTER`, since a string holds any control, and runs those 164, and the 6 that state an
   option below 0. The counts are asserted, by family, by format and in all, and against the hub's
   README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is not there fails, and
   `hubDirectory` never skips (`TestAMissingSuiteFails`); what is skipped is what a declaration
@@ -149,7 +154,9 @@ Each is easy to break silently; the test that holds it is named.
   range of a larger text, whose index counts from the larger text's start, and of a range of
   octets, by each read, its quiet form, the value function and the check, and of the text as given
   and its write; a case read is written by `Append` of the format of the greatest length, of the
-  case's format, and by `String` and `MarshalText`.
+  case's format, and by `String` and `MarshalText`. A case of the field grammar or of Accept is
+  asked alike, of every read of its format, of the text, of a range padded by what a read past
+  either end would take, and of octets (`hub_field_test.go`, `hub_accept_test.go`).
 - **The reader fails what is wrong**: a planted wrong answer of each member a case can state, the
   first, a middle and the last parameter among them, and each fault of the suite's shape, fail it
   through the function that runs the suite (`TestAPlantedWrongAnswerFailsTheReader`,
@@ -178,7 +185,29 @@ Each is easy to break silently; the test that holds it is named.
   accepted, which are ASCII and one code point each, so no name starts past 8,192
   (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`). What a refusal for length costs
   is by the width of the characters, and the dearest refusal is a text of the maximum's code points
-  in four-octet characters, 59 us at 8,192 (README, Cost; `BenchmarkRefusal`).
+  in four-octet characters, 58 us at 8,192 (README, Cost; `BenchmarkRefusal`).
+- **An Accept field is its elements**: a field reads as each element that the list rule splits
+  reads alone, with the same reason and an index moved by the element's start, and the text it
+  writes reads back the same, for random fields (`TestAFieldIsItsElements`,
+  `TestAFieldsIndexCountsFromItsStart`). A star is the whole type of `*/*` or the whole subtype, or
+  a character refused (`TestWhereAStarStands`). The weight is read from `q` in either case and is no
+  parameter, is judged after every parameter, and every weight is written in the fewest digits and
+  reads back (`TestTheWeightOfARange`, `TestEveryWeightIsWrittenAndReadBack`). A media type's
+  weight is the most specific range's that matches it, the first of two alike, and 0 where none
+  matches (`TestTheWeightOfAMediaType`, `TestARangeMatches`).
+- **A field's length is judged first, and a write by its canonical text's**, which may be longer
+  than the text read (`TestTheLengthOfAField`). The zero `MediaRange` is written as no range
+  (`TestTheZeroMediaRangeIsNotWritten`). A caller's refusal of Accept is handed the very text and an
+  index into it, a quiet read calls none, and a nil answer and the zero format panic
+  (`TestACallersAcceptRefusal`). A read of octets holds none of them
+  (`TestAReadOfOctetsHoldsNoneOfThem`), an `AcceptFormat` is shared by goroutines
+  (`TestAnAcceptFormatIsSharedByGoroutines`), and the errors quote nothing
+  (`TestTheAcceptErrorsQuoteNothing`).
+- **The field grammar's reads answer an index into the text given**, and its runs stay in their
+  range (`TestAQuotedStringsIndex`, `TestTheRunsStayInTheirRange`, `TestAListSplits`,
+  `TestAFieldValueIsTheText`). A value written as a token or a quoted string reads back as itself,
+  and one that no quoted string holds is refused at its first such byte
+  (`TestATokenOrQuotedStringReadsBack`).
 - **The default is 1,024 code points and the upper bound 8,192**, and one more is refused
   (`TestTheDefaultAndTheUpperBound`). A `MinLength` alone raises no maximum, and a 0 is a number
   that a caller sets (`TestAZeroIsSet`). A length is of code points at the limit and one either
@@ -218,8 +247,9 @@ Each is easy to break silently; the test that holds it is named.
   fixing the slot in a copy (README, Cost). The table of each size is filled as far as a text can
   fill it (`TestEveryTierOfTheTable`, `TestALongNameThatRepeatsInCapitals`; `BenchmarkParse`, the
   rows of names of one and two characters, by their rate; no test reads a clock).
-- **`judge128`, `judge1024` and `judge8192` are `//go:noinline`**, since inlined they give every
-  read a frame of 18,744 octets (`TestTheTablesAreNotInlined`).
+- **`judge128`, `judge1024` and `judge8192` are `//go:noinline`**, and so are the three
+  `judgeRange` of Accept, since inlined they give every read a frame of 18,744 octets
+  (`TestTheTablesAreNotInlined`).
 - **The canonical text is the library's own spelling**, and a text written reads again as an equal
   media type (`TestHub`, the family `choice-canonical-text`; `TestTheTextWrittenReadsAgain`,
   `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
@@ -247,7 +277,9 @@ Each is easy to break silently; the test that holds it is named.
   parameters copies them once more, and a value function of octets is handed one copy. A write
   into a buffer that holds it, a quiet read and a check allocate nothing, and a refusal through a
   caller's refusal that answers a held error allocates nothing
-  (`TestNoReadAllocatesWhereItNeedNot`). The length that the scan
+  (`TestNoReadAllocatesWhereItNeedNot`). A check of Accept and of the field grammar, and a quiet
+  read of a refused field, allocate nothing; a field is judged whole before any range is made
+  (`TestNoAcceptReadAllocatesWhereItNeedNot`). The length that the scan
   finds for the canonical text is the length that `build` writes, for random texts and for each
   quoted value that adds or drops a quote or a backslash
   (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).

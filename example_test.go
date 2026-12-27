@@ -174,3 +174,33 @@ func TestReadmeExamplesAreRun(t *testing.T) {
 		}
 	}
 }
+
+func ExampleListElementStart() {
+	text := `a=1, b="x,y" ,, c`
+	for start := httpfield.ListElementStart(text, 0, len(text)); start < len(text); {
+		end := httpfield.ListElementEnd(text, start, len(text))
+		fmt.Println(text[start:end])
+		start = httpfield.ListElementStart(text, end, len(text))
+	}
+	// Output:
+	// a=1
+	// b="x,y"
+	// c
+}
+
+func ExampleAcceptFormat_Parse() {
+	accept, err := httpfield.StandardAccept.Parse("Text/HTML, text/*;q=0.50, */*;q=0.1")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(accept)
+	for _, text := range []string{"text/html", "text/plain", "image/png"} {
+		mediaType, _ := httpfield.StandardMediaType.Parse(text)
+		fmt.Println(text, accept.Weight(mediaType))
+	}
+	// Output:
+	// text/html, text/*;q=0.5, */*;q=0.1
+	// text/html 1000
+	// text/plain 500
+	// image/png 100
+}

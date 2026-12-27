@@ -42,7 +42,8 @@ func TestTheScanFindsTheLengthOfTheCanonicalText(t *testing.T) {
 	}
 }
 
-// judge128, judge1024 and judge8192 are not inlined into judge. The compiler is asked, since the
+// judge128, judge1024 and judge8192 are not inlined into judge, nor the three of a media range into
+// judgeRange. The compiler is asked, since the
 // size of a frame is no part of any answer that another test can read.
 func TestTheTablesAreNotInlined(t *testing.T) {
 	cmd := exec.Command("go", "build", "-gcflags=-m=2", "-o", os.DevNull, ".")
@@ -52,7 +53,8 @@ func TestTheTablesAreNotInlined(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	text := string(out)
-	for _, name := range []string{"judge128", "judge1024", "judge8192"} {
+	for _, name := range []string{"judge128", "judge1024", "judge8192", "judgeRange128", "judgeRange1024",
+		"judgeRange8192"} {
 		for _, bad := range []string{"can inline " + name, "inlining call to " + name} {
 			if strings.Contains(text, bad) {
 				t.Errorf("the compiler says %q", bad)

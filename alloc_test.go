@@ -338,3 +338,40 @@ func TestTheBytesThatAReadMakes(t *testing.T) {
 		}
 	}
 }
+
+var sinkAccept httpfield.Accept
+
+// A check of Accept and of the field grammar allocates nothing, for a text read or refused; a quiet
+// read of a refused text allocates nothing; a read of a field of one range makes its canonical
+// text, its parameters and the list of one, and a write into a buffer that holds it allocates
+// nothing.
+func TestNoAcceptReadAllocatesWhereItNeedNot(t *testing.T) {
+	const field = "Text/HTML;Charset=UTF-8;q=0.5, */*;q=0.1"
+	octets := []byte(field)
+	one := mustAccept(t, "text/html;q=0.5")
+	for _, tc := range []struct {
+		name string
+		want float64
+		call func()
+	}{
+		{"Valid", 0, func() { sinkValid = httpfield.StandardAccept.Valid(field) }},
+		{"ValidBytes", 0, func() { sinkValid = httpfield.StandardAccept.ValidBytes(octets, 0, len(octets)) }},
+		{"Valid of a refusal", 0, func() { sinkValid = httpfield.StandardAccept.Valid("a/b, c;q=2") }},
+		{"ValidMediaRange", 0, func() { sinkValid = httpfield.StandardAccept.ValidMediaRange("a/b;q=0.5") }},
+		{"TryParse of a refusal", 0, func() { sinkAccept, sinkValid = httpfield.StandardAccept.TryParse("a/b, c") }},
+		{"TryParseString", 0, func() { sinkString, sinkValid = httpfield.StandardAccept.TryParseString(field) }},
+		{"Parse of no range", 0, func() { sinkAccept, sinkError = httpfield.StandardAccept.Parse(" , ") }},
+		{"Parse of one range", 2, func() { sinkAccept, sinkError = httpfield.StandardAccept.Parse("text/html;q=0.5") }},
+		{"Append", 0, func() { _, sinkError = httpfield.StandardAccept.Append(buffer[:0], one) }},
+		{"ValidQuotedString", 0, func() { sinkValid = httpfield.ValidQuotedString(`"a\"b"`) }},
+		{"ParseQuotedString of no pair", 0, func() { sinkString, sinkError = httpfield.ParseQuotedString(`"ab"`) }},
+		{"ValidFieldValue", 0, func() { sinkValid = httpfield.ValidFieldValue("a b\tc") }},
+		{"ParseFieldValue", 0, func() { sinkString, sinkError = httpfield.ParseFieldValue("a b\tc") }},
+		{"AppendTokenOrQuotedString", 0, func() { _, sinkError = httpfield.AppendTokenOrQuotedString(buffer[:0], `a "b"`) }},
+		{"ListElementEnd", 0, func() { sinkInt = httpfield.ListElementEnd(field, 0, len(field)) }},
+	} {
+		if got := allocs(tc.call); got != tc.want {
+			t.Errorf("%s: %v allocations, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -1,5 +1,6 @@
 // Package httpfield reads the media type of an HTTP field, as RFC 9110 section 8.3.1 writes it,
-// with the names of RFC 6838 section 4.2 and the structured syntax suffix of RFC 6839.
+// with the names of RFC 6838 section 4.2 and the structured syntax suffix of RFC 6839; the grammar
+// of a field, RFC 9110 section 5; and an Accept field, section 12.5.1.
 //
 // A [MediaTypeFormat] reads a text strictly, and gives a [MediaType]: a type and a subtype in lower
 // case, parameters in the order of their names, and a canonical text that [MediaType.String]
@@ -18,6 +19,11 @@
 // A read and a write hold the text to a length: 1,024 code points by default, which a format raises
 // to 8,192 at most, each ill-formed subpart of UTF-8 counting one. The length is judged before any
 // byte of the text is parsed.
+//
+// The grammar of a field is a set of functions, such as [ValidToken], [ListElementStart] and
+// [ParseQuotedString], which refuse with a [*FieldSyntaxError]. An [AcceptFormat] reads an
+// [Accept] field, its [MediaRange] elements in order, and [Accept.Weight] is the weight it gives a
+// media type. [StandardAccept] is the format of no option.
 //
 // The package never hands a text to the standard library's [mime.ParseMediaType], which takes texts
 // that RFC 9110 and RFC 6838 refuse. The README names them.

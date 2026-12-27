@@ -5,7 +5,9 @@
 [RFC 6838](https://www.rfc-editor.org/rfc/rfc6838) section 4.2 and the structured syntax suffix of
 [RFC 6839](https://www.rfc-editor.org/rfc/rfc6839): `application/ld+json; charset=utf-8`. It reads a
 text strictly, tells a caller why and where a text is refused, writes one canonical text for a
-media type, and holds a read and a write to a length and to options.
+media type, and holds a read and a write to a length and to options. It answers the questions of
+RFC 9110 section 5's grammar of a field, and reads and writes an `Accept` field, section 12.5.1:
+`text/html, application/json;q=0.9, */*;q=0.1`.
 
 The standard library's `mime.ParseMediaType` reads texts that these RFCs refuse, and gives no reason
 or place for one it refuses. The package never hands a text to it: see What `mime` reads.
@@ -424,6 +426,88 @@ format has one read of each of those shapes and one write for each type, so a ca
 field's type finds them by signature. A caller's own type binds through a value function closed
 over when the binding is made, and `AppendParts`. The test `tie/tie_test.go` binds so.
 
+### The grammar of a field
+
+RFC 9110 section 5's grammar is a set of functions over a text, a range of one or a range of a
+`[]byte`, which any field's reader may call:
+
+| Function | Answers |
+|---|---|
+| `IsTchar(c)`, `IsOWSChar(c)` | whether a code point is a `tchar`, or a space or a tab |
+| `ValidToken`, `ValidFieldName` and their `Range` and `Bytes` | whether a text is a `token`, or a `field-name`, which is one |
+| `TokenEnd(text, from, to)`, `TokenStart(text, from, end)` | where a run of `tchar` that begins, or ends, the range ends, or begins |
+| `OWSEnd`, `OWSStart` | the same of a run of spaces and tabs |
+| `ListElementStart(text, from, to)`, `ListElementEnd(text, from, to)` | where the next element of section 5.6.1's list begins, past commas, whitespace and empty elements, and where the element that begins there ends |
+| `ParseQuotedString` and its `Range`, `Bytes`, `TryParse` and `Valid` | the value of a whole `quoted-string`, each `\` taken away |
+| `AppendTokenOrQuotedString(dst, value)` | the value written as a `token` where it is one, and otherwise quoted |
+| `ParseFieldValue` and its `Range`, `Bytes`, `TryParse` and `Valid` | the text, where it is a `field-value` |
+
+A refusal is a `*FieldSyntaxError`, with a `FieldReason` and an index in bytes, and holds nothing
+of the text. Nothing beyond ASCII is read, `obs-text` among it, as in a media type. A token and a
+quoted string are not RFC 9651's Token and String. The list is split and not judged: a comma in a
+quoted string separates nothing, and a quoted string never closed runs to the end.
+
+```go
+text := `a=1, b="x,y" ,, c`
+for start := httpfield.ListElementStart(text, 0, len(text)); start < len(text); {
+	end := httpfield.ListElementEnd(text, start, len(text))
+	fmt.Println(text[start:end])
+	start = httpfield.ListElementStart(text, end, len(text))
+}
+// Output:
+// a=1
+// b="x,y"
+// c
+```
+
+### Accept
+
+An `AcceptFormat` reads an `Accept` field to an `Accept`, its media ranges in the field's order,
+and one element to a `MediaRange`. `StandardAccept` is the format of no option, and
+`NewAcceptFormat` makes one of `AcceptOptions`: `MinLength` and `MaxLength`, 1,024 code points by
+default and 8,192 at most, and a `ReadRefusal` and a `WriteRefusal`, as a media type's are. The
+text is the field's combined value: a caller with several lines joins them with `", "`.
+
+```go
+accept, err := httpfield.StandardAccept.Parse("Text/HTML, text/*;q=0.50, */*;q=0.1")
+if err != nil {
+	panic(err)
+}
+fmt.Println(accept)
+for _, text := range []string{"text/html", "text/plain", "image/png"} {
+	mediaType, _ := httpfield.StandardMediaType.Parse(text)
+	fmt.Println(text, accept.Weight(mediaType))
+}
+// Output:
+// text/html, text/*;q=0.5, */*;q=0.1
+// text/html 1000
+// text/plain 500
+// image/png 100
+```
+
+A media range is a media type's grammar, but that the type may be `*` before the subtype `*`, and
+the subtype `*` alone; anywhere else a `*` is a character the name may not hold. A parameter named
+`q`, in any case, is the weight, RFC 9110 section 12.4.2's `qvalue`, held in thousandths as an
+`int` from 0 to 1,000, and is none of the parameters; its value is judged after every parameter, and
+refused with `WEIGHT` at the first character a `qvalue` does not admit. `Weight(m)` is the weight of
+the most specific range that matches the media type, by section 12.5.1: `type/subtype` over
+`type/*` over `*/*`, then the range of more parameters, then the first in the field; and 0 where
+none matches. A range matches a media type of its type and subtype, or `*`, that holds each of its
+parameters with an equal value.
+
+A field is split by the list rule, and the first element refused decides, its index into the whole
+field. `ParseMediaRange` reads one element alone, with the same reasons and indexes. The reads are
+those of a media type: `Parse`, `ParseRange` and `ParseBytes`, `ParseMediaRange` and its two,
+`ParseString` and its two, a `TryParse` of each, and `Valid` and `ValidMediaRange` and their two.
+
+The canonical text of a range is a media type's, with `;q=` and the weight in the fewest digits
+where the weight is not 1,000; of an `Accept`, the ranges joined by `", "`. `Append` and
+`AppendMediaRange` write it, judged by its length alone, which may be longer than the text read;
+the zero `MediaRange` is refused with `NO_SLASH` at 0. `AppendString` writes a text as it is, where
+`ParseString` reads it. A refusal is an `*AcceptSyntaxError`, with an `AcceptReason` and an index
+in bytes, or an `*AcceptConstraintError`, with an `AcceptConstraint` and its `Bound`, both an
+`AcceptParserError`.
+
 ### From 1.0.0
 
 | 1.0.0 | Now |
@@ -476,43 +560,43 @@ the call alone. The text is read to its end, and the answer is formatted after t
 
 | Call | Text | Time | Allocations |
 |---|---|---:|---|
-| `StandardMediaType.Parse` | `text/html`, 9 octets | 47 ns | the 16 B of the text, once |
-| `StandardMediaType.Parse` | `application/json`, 16 octets | 60 ns | the 16 B of the text, once |
-| `StandardMediaType.Parse` | `text/html; charset=UTF-8`, 24 octets | 155 ns | 64 B, 3 times |
-| `StandardMediaType.Parse` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 227 ns | 112 B, twice |
-| `StandardMediaType.Valid` | the four above | 21 to 92 ns | none |
-| `Parse` | 1,023 octets of 204 parameters, in name order | 7.4 to 7.7 us | 7,808 B, twice |
-| `Parse` | 1,023 octets of 204 parameters, in random order | 12.6 to 13.0 us | 7,808 B, twice |
-| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.1 to 13.7 us | 7,936 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in name order | 55 to 56 us | 57,344 B, twice |
-| `Parse` | 8,187 octets of 1,364 parameters, in random order | 109 to 113 us | 57,344 B, twice |
-| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 116 to 125 us | 65,536 B, twice |
-| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 84 us | 48,232 B, 911 times |
+| `StandardMediaType.Parse` | `text/html`, 9 octets | 54 ns | the 16 B of the text, once |
+| `StandardMediaType.Parse` | `application/json`, 16 octets | 67 ns | the 16 B of the text, once |
+| `StandardMediaType.Parse` | `text/html; charset=UTF-8`, 24 octets | 167 to 174 ns | 64 B, 3 times |
+| `StandardMediaType.Parse` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 234 to 238 ns | 112 B, twice |
+| `StandardMediaType.Valid` | the four above | 23 to 95 ns | none |
+| `Parse` | 1,023 octets of 204 parameters, in name order | 8.2 to 8.3 us | 7,808 B, twice |
+| `Parse` | 1,023 octets of 204 parameters, in random order | 13.3 to 13.5 us | 7,808 B, twice |
+| `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 14.2 to 14.5 us | 7,936 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in name order | 60 to 61 us | 57,344 B, twice |
+| `Parse` | 8,187 octets of 1,364 parameters, in random order | 114 us | 57,344 B, twice |
+| `Parse` | 8,192 octets of 1,648 parameters, the names of one and two characters, any order: the dearest read found | 127 to 133 us | 65,536 B, twice |
+| `Parse` | 8,184 octets of 909 values that each hold a `"`: the dearest in allocations | 87 to 88 us | 48,232 B, 911 times |
 | `Valid` | 1,024 octets of 214 parameters | 2.5 to 2.9 us | none |
-| `Valid` | 8,192 octets of 1,648 parameters | 20.1 to 20.4 us | none |
-| a text refused at its last octet, whatever the reason | 1,024 octets | 2.4 to 2.5 us | the 24 B of the error |
-| a text refused at its last octet, whatever the reason | 8,192 octets | 17.2 to 17.6 us | the 24 B of the error |
-| a text with no `/` | 8,192 octets | 2.6 us | the 24 B of the error |
+| `Valid` | 8,192 octets of 1,648 parameters | 19.7 to 20.0 us | none |
+| a text refused at its last octet, whatever the reason | 1,024 octets | 2.5 us | the 24 B of the error |
+| a text refused at its last octet, whatever the reason | 8,192 octets | 16.4 to 16.6 us | the 24 B of the error |
+| a text with no `/` | 8,192 octets | 2.5 to 2.6 us | the 24 B of the error |
 | a text refused for its length | 1,025 characters of ASCII | 0.59 us | the 24 B of the error |
 | a text refused for its length | 8,193 characters of ASCII | 4.6 us | the 24 B of the error |
 | a text refused for its length | 1,025 characters of 2 octets | 2.6 us | the 24 B of the error |
-| a text refused for its length | 8,193 characters of 2 octets | 20.6 us | the 24 B of the error |
+| a text refused for its length | 8,193 characters of 2 octets | 20.1 to 20.6 us | the 24 B of the error |
 | a text refused for its length | 1,025 characters of 3 octets | 4.3 us | the 24 B of the error |
 | a text refused for its length | 8,193 characters of 3 octets | 34 us | the 24 B of the error |
-| a text refused for its length, which its octets settle | 1,025 or 8,193 characters of 4 octets | 14 ns | the 24 B of the error |
+| a text refused for its length, which its octets settle | 1,025 or 8,193 characters of 4 octets | 21 ns | the 24 B of the error |
 | a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 1,024 characters, 4,096 octets | 7.6 us | the 24 B of the error |
-| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 8,192 characters, 32,768 octets | 59 us | the 24 B of the error |
-| a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 41 us | the 24 B of the error |
-| a text of 4-octet characters in a quote, at the maximum | 8,192 characters, 32,768 octets | 50 us | the 24 B of the error |
+| a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 8,192 characters, 32,768 octets | 58 us | the 24 B of the error |
+| a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 40 us | the 24 B of the error |
+| a text of 4-octet characters in a quote, at the maximum | 8,192 characters, 32,768 octets | 49 us | the 24 B of the error |
 
 The time of a read is the judging and then the building. A text of no more octets than the maximum
 is not counted, since it cannot hold more code points than it has octets, and every media type that
-is read is ASCII, so no read row above holds a count. Judging costs about 2.4 us for 1,024 octets of
-parameters and 17.4 us for 8,192, the rows of a text refused at its last octet, since each name is
+is read is ASCII, so no read row above holds a count. Judging costs about 2.5 us for 1,024 octets of
+parameters and 16.5 us for 8,192, the rows of a text refused at its last octet, since each name is
 hashed and found in the table. A text one octet past the maximum is counted, which costs 0.6 us for
 1,024 octets of ASCII and 4.6 us for 8,192: what the refusal of such a text costs. Building sorts
 the parameters, so a text of parameters out of order costs more than the same in order: 8,192 octets
-are 7.4 times 1,024 in order, and 8.7 times in random order, not eight times, since a sort of 1,364
+are 7.4 times 1,024 in order, and 8.5 times in random order, not eight times, since a sort of 1,364
 names takes more than 6.7 times the time of a sort of 204.
 
 A text refused for its length is counted and not scanned. It is not read at all where its octets
@@ -521,8 +605,8 @@ most four of them, and a text of fewer octets than the least. A text between is 
 at about 1.7 GB/s for ASCII and 0.7 to 0.8 GB/s for characters of two or three octets, so it costs
 more than the refusal of one of the same octets in ASCII. The dearest refusal found is a text of
 the most code points that the maximum admits, in characters of four octets, which the count reads
-whole and the scan then refuses for its form: 59 us at the upper bound, against 17 us for a text of
-ASCII refused at its last octet.
+whole and the scan then refuses for its form: 58 us at the upper bound, against 16.5 us for a text
+of ASCII refused at its last octet.
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
 stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,
@@ -531,11 +615,11 @@ with a seed that the program makes when it starts, over the name with its ASCII 
 and nothing is allocated by it. `hash/maphash` promises a hash that is uniform and of a seed that
 the process chooses, and no more: it is not a cryptographic hash.
 
-What it costs where every name falls in one slot, which is the worst a table can do, was measured
-by fixing the slot in a copy of the package: a text of 214 parameters of 1,024 octets is read in
-46 us and checked in 36 us, and one of 1,648 parameters of 8,192 octets is read in 2.0 ms and
-checked in 1.9 ms: a read costs 3.5 and 17 times what it did, and a check 14 and 100 times. That
-is time in the square of the number of parameters, and its bound is the length limit.
+What it costs where every name falls in one slot, which is the worst a table can do, was measured at
+1.0.0 by fixing the slot in a copy of the package: a text of 214 parameters of 1,024 octets is read
+in 46 us and checked in 36 us, and one of 1,648 parameters of 8,192 octets is read in 2.0 ms and
+checked in 1.9 ms: a read costs 3.5 and 17 times what it did, and a check 14 and 100 times. That is
+time in the square of the number of parameters, and its bound is the length limit.
 
 A `MediaType` holds its canonical text, 56 octets of its own, and 32 octets for each parameter,
 and the string of each value that holds a `"` or a `\`. That string is in a block sized by the text
