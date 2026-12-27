@@ -256,7 +256,8 @@ func TestMessagesOfWhatIsNotKnown(t *testing.T) {
 }
 
 // A MediaTypeParserError is a *MediaTypeSyntaxError or a *MediaTypeConstraintError, and a
-// length refusal holds its figure as Bound, any other constraint -1.
+// length refusal holds its figure as Bound and the text's code points as Count, any other
+// constraint -1 for each.
 func TestParserErrorAndBound(t *testing.T) {
 	// A Bound of 0 is a figure, and -1 is none.
 	if got := (&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMaxLength}).Error(); got !=
@@ -272,15 +273,15 @@ func TestParserErrorAndBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for text, want := range map[string]int64{"a/b": 5, "abc/defghi": 9, "a/bcd;e=f": -1} {
+	for text, want := range map[string][2]int64{"a/b": {3, 5}, "abc/defghi": {10, 9}, "a/bcd;e=f": {-1, -1}} {
 		_, err := parser.Parse(text)
 		var pe httpfield.MediaTypeParserError
 		if !errors.As(err, &pe) {
 			t.Fatalf("%q: %v is no MediaTypeParserError", text, err)
 		}
 		ce, ok := pe.(*httpfield.MediaTypeConstraintError)
-		if !ok || ce.Bound != want {
-			t.Errorf("%q: %#v, want Bound %d", text, pe, want)
+		if !ok || ce.Count != want[0] || ce.Bound != want[1] {
+			t.Errorf("%q: %#v, want Count %d and Bound %d", text, pe, want[0], want[1])
 		}
 	}
 	_, err = parser.Parse("nonsense")

@@ -24,7 +24,7 @@ var wantSurface = []string{
 	"MediaType", "MediaType.Equal", "MediaType.MarshalText", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
 	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaType.UnmarshalText", "MediaTypeConstraint",
 	"MediaTypeConstraintAllowParameters", "MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
-	"MediaTypeConstraintError.Bound", "MediaTypeConstraintError.Error", "MediaTypeParserError", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
+	"MediaTypeConstraintError.Bound", "MediaTypeConstraintError.Count", "MediaTypeConstraintError.Error", "MediaTypeParserError", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
 	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes",
 	"MediaTypeFormat", "MediaTypeFormat.AllowParameters", "MediaTypeFormat.Append", "MediaTypeFormat.AppendParts",
 	"MediaTypeFormat.AppendString", "MediaTypeFormat.MaxLength", "MediaTypeFormat.MinLength", "MediaTypeFormat.Parse",
@@ -63,7 +63,7 @@ var wantSurface = []string{
 	// Accept, RFC 9110 section 12.5.1.
 	"Accept", "Accept.Equal", "Accept.Ranges", "Accept.String", "Accept.Weight", "AcceptConstraint",
 	"AcceptConstraintError", "AcceptConstraintError.Bound", "AcceptConstraintError.Constraint",
-	"AcceptConstraintError.Error", "AcceptConstraintMaxLength", "AcceptConstraintMinLength", "AcceptFormat",
+	"AcceptConstraintError.Count", "AcceptConstraintError.Error", "AcceptConstraintMaxLength", "AcceptConstraintMinLength", "AcceptFormat",
 	"AcceptFormat.Append", "AcceptFormat.AppendMediaRange", "AcceptFormat.AppendString", "AcceptFormat.MaxLength",
 	"AcceptFormat.MinLength", "AcceptFormat.Parse", "AcceptFormat.ParseBytes", "AcceptFormat.ParseMediaRange",
 	"AcceptFormat.ParseMediaRangeBytes", "AcceptFormat.ParseMediaRangeRange", "AcceptFormat.ParseRange",
@@ -565,7 +565,8 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaTypeSyntaxError](), []field{
 			{"Reason", reflect.TypeFor[httpfield.MediaTypeReason]()}, {"Index", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeConstraintError](), []field{
-			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}, {"Bound", reflect.TypeFor[int64]()}}},
+			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}, {"Count", reflect.TypeFor[int64]()},
+			{"Bound", reflect.TypeFor[int64]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeOptions](), []field{
 			{"MinLength", reflect.TypeFor[*int64]()}, {"MaxLength", reflect.TypeFor[*int64]()},
 			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
@@ -577,7 +578,8 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.AcceptSyntaxError](), []field{
 			{"Reason", reflect.TypeFor[httpfield.AcceptReason]()}, {"Index", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[httpfield.AcceptConstraintError](), []field{
-			{"Constraint", reflect.TypeFor[httpfield.AcceptConstraint]()}, {"Bound", reflect.TypeFor[int64]()}}},
+			{"Constraint", reflect.TypeFor[httpfield.AcceptConstraint]()}, {"Count", reflect.TypeFor[int64]()},
+			{"Bound", reflect.TypeFor[int64]()}}},
 		{reflect.TypeFor[httpfield.AcceptOptions](), []field{
 			{"MinLength", reflect.TypeFor[*int64]()}, {"MaxLength", reflect.TypeFor[*int64]()},
 			{"ReadRefusal", reflect.TypeFor[httpfield.AcceptReadRefusal]()},

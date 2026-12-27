@@ -123,9 +123,15 @@ const (
 type MediaTypeConstraintError struct {
 	// Constraint is the option that is broken.
 	Constraint MediaTypeConstraint
+	// Count is the length in code points of the text a length refusal judged: of a read, the text
+	// or the range read; of a write, the text it would have written. It is -1 where the constraint
+	// is no length. A count is no part of the text. A refused read counts the text whole once it is
+	// refused, though its judgement read no more than the bound needed.
+	Count int64
 	// Bound is the MinLength or the MaxLength, in code points, that a length refusal held the text
 	// to, and -1 where the constraint has none. It is the option's figure and nothing of the text.
-	// A caller that builds the error sets Bound, since Go's zero value is 0, and -1 means none.
+	// A caller that builds the error sets Count and Bound, since Go's zero value is 0, and -1 means
+	// none.
 	Bound int64
 }
 
@@ -334,6 +340,10 @@ const (
 type AcceptConstraintError struct {
 	// Constraint is the option that is broken.
 	Constraint AcceptConstraint
+	// Count is the length in code points of the text judged: of a read, the text or the range read;
+	// of a write, the text it would have written. A refused read counts the text whole once it is
+	// refused, though its judgement read no more than the bound needed.
+	Count int64
 	// Bound is the MinLength or the MaxLength, in code points, that the text was held to.
 	Bound int64
 }

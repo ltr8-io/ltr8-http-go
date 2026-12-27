@@ -186,7 +186,8 @@ func BenchmarkRefusal(b *testing.B) {
 		}
 		// A text past the maximum is refused for its length. Its octets settle that where they are
 		// more than four times the maximum, and else the text is counted, to the maximum and one
-		// more, so a text of characters of more octets costs more than one of ASCII.
+		// more; the library's error then counts it whole, so a text of characters of more octets
+		// costs more than one of ASCII, and one its octets settle costs its count.
 		for _, tc := range []struct {
 			name string
 			text string

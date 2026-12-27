@@ -134,7 +134,8 @@ port of the project is ready, and with a patch when it is ready itself.
 - The least is public (`TestThePublicSurface`): a function can be added after 1.0.0 and not
   removed.
 - A refusal of a read or a write is a `MediaTypeParserError`, which only the two error types
-  implement, and a length refusal holds its figure as `Bound`, an `int64`, -1 for the other options
+  implement, and a length refusal holds its figure as `Bound`, an `int64`, and the code points of
+  the text as `Count`, placed before `Bound`, each -1 for the other options
   (`TestParserErrorAndBound`).
 
 ## Invariants
@@ -176,16 +177,27 @@ Each is easy to break silently; the test that holds it is named.
 - **The length counts code points as the text is written, and is judged first**, by
   ltr8-unicode-units, each ill-formed subpart of UTF-8 one. A text of more than four times the
   maximum in octets, or of fewer octets than the least, is judged from its length alone, before any
-  byte is read. The test maps memory that faults for every byte of the text, so a scan before the
-  judgement or a count that reads the text there is a failed test and no crash
-  (`TestNoTextThatTheOptionsRefuseIsRead`, `TestTheGuardedTextFaultsWhereItIsRead`). A text between
-  is counted (`TestATextBetweenIsCountedByCodePoints`). The file of the guard tests is built for
-  darwin and linux, and holds `unsafe`, which no other file may. A text of at most 8,192
-  code points may be of 32,768 octets, but a name starts only after octets that the scan has
-  accepted, which are ASCII and one code point each, so no name starts past 8,192
+  byte is read. `Valid`, the quiet reads and the checks read no more than that judgement needs. The
+  test maps memory that faults for every byte of the text, so a scan before the judgement or a
+  count that reads the text there is a failed test and no crash
+  (`TestNoQuietJudgementReadsATextThatTheOptionsRefuse`,
+  `TestNoQuietJudgementOfAcceptReadsATextThatTheOptionsRefuse`,
+  `TestTheGuardedTextFaultsWhereItIsRead`). A text between is counted
+  (`TestATextBetweenIsCountedByCodePoints`). The file of the guard tests is built for darwin and
+  linux, and holds `unsafe`, which no other file may. A text of at most 8,192 code points may be of
+  32,768 octets, but a name starts only after octets that the scan has accepted, which are ASCII
+  and one code point each, so no name starts past 8,192
   (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`). What a refusal for length costs
-  is by the width of the characters, and the dearest refusal is a text of the maximum's code points
-  in four-octet characters, 58 us at 8,192 (README, Cost; `BenchmarkRefusal`).
+  is by the width of the characters, and the dearest refusal of a text within four times the
+  maximum is one of the maximum's code points in four-octet characters, 58 us at 8,192 (README,
+  Cost; `BenchmarkRefusal`).
+- **The library's own length refusal counts the text whole**, once it is refused: the
+  `*MediaTypeConstraintError` and the `*AcceptConstraintError` of a length hold the text's code
+  points as `Count` beside `Bound`, of a read the text or the range read and of a write the text it
+  would have written, a text the judgement refused unread among them, so a refusal that answers one
+  costs as the text grows; a constraint that is no length holds -1 for each. A caller's `Length` is
+  handed the same count (`TestALengthRefusalCountsTheWholeText`, of texts that hold U+1F600,
+  `TestParserErrorAndBound`, `TestTheLibrarysRefusals`).
 - **An Accept field is its elements**: a field reads as each element that the list rule splits
   reads alone, with the same reason and an index moved by the element's start, and the text it
   writes reads back the same, for random fields (`TestAFieldIsItsElements`,
@@ -263,7 +275,7 @@ Each is easy to break silently; the test that holds it is named.
   `encoding/json` makes of a lone surrogate or an octet that is no UTF-8, refused
   (`TestJSONOfAField`, `TestJSONOfAMapValue`, `TestJSONOfTheZeroValue`, `TestJSONNull`,
   `TestUnmarshalTextRefusalsLeaveTheReceiver`, `TestUnmarshalTextReadsToTheDefault`,
-  `TestUnmarshalTextJudgesTheLengthBeforeItCopies`, `TestUnmarshalTextOfALongTextReadsNoneOfIt`,
+  `TestUnmarshalTextJudgesTheLengthBeforeItCopies`,
   `TestUnmarshalTextKeepsNothing`, `TestJSONOfWhatIsNoUnicode`, `TestUnmarshalTextOfANonString`).
   `encoding/json/v2`, from Go 1.27, answers otherwise in three places (`TestJSONV2`).
 - **A value is immutable and holds none of the text it was read from**

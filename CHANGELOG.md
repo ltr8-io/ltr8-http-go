@@ -52,6 +52,12 @@ What it must change:
 - `Violation` has no successor of its own: `f.Writable(m)` answers whether the options admit a media
   type, and the `*MediaTypeConstraintError` of `f.Append(nil, m)` names the option it breaks.
 - `MediaTypeConstraintError.Bound` is an `int64`, and was an `int`.
+- `MediaTypeConstraintError` has `Count`, an `int64` before `Bound`: the code points of the text a
+  length refusal judged, of a read the text or the range read and of a write the text it would have
+  written, and -1 where the constraint is no length. The error counts the text whole once it is
+  refused, so a refused read or write that answers the library's error reads a text whose octets
+  alone settled the refusal; `Valid`, the quiet reads and the checks read it no further than the
+  judgement needs. A composite literal of the error by position no longer compiles.
 - `MarshalText` is `StandardMediaType.Append(nil, m)`, and so it refuses a media type of more than
   1,024 code points, for `MaxLength`, which 1.0.0 wrote. It refuses the zero `MediaType` with a
   `*MediaTypeSyntaxError` of `NO_SLASH` at -1, and 1.0.0 with an error of its own. `UnmarshalText`
@@ -81,8 +87,9 @@ suite states, at ltr8-io/ltr8-http@adb5e5b:
   `AppendMediaRange` and `AppendString`, with `Writable`, `WritableMediaRange` and
   `WritableString`. `AcceptReadRefusal` and `AcceptWriteRefusal` have `Syntax` and `Length`.
 - The refusals of `Accept`: `*AcceptSyntaxError`, of an `AcceptReason` of fourteen and an index, and
-  `*AcceptConstraintError`, of an `AcceptConstraint` and its `Bound`, an `int64`; the interface
-  `AcceptParserError` that the two alone implement. A refusal holds nothing of the text.
+  `*AcceptConstraintError`, of an `AcceptConstraint`, the text's `Count` and its `Bound`, each an
+  `int64`, as the media type's; the interface `AcceptParserError` that the two alone implement. A
+  refusal holds nothing of the text.
 - A media type answers as it did: it refuses a media range with `MEDIA_RANGE`, and a parameter named
   `q` is its parameter like any other.
 

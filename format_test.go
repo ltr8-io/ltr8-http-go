@@ -150,17 +150,17 @@ func TestTheLibrarysRefusals(t *testing.T) {
 		{"ParseBytes, no slash", errOf(f.ParseBytes([]byte("x:texthtml"), 2, 10)),
 			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonNoSlash, Index: -1}},
 		{"ParseStringRange, a length", errOf(f.ParseStringRange("ab/cd", 1, 4)),
-			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMinLength, Bound: 4}},
+			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMinLength, Count: 3, Bound: 4}},
 		{"ParseRange, a constraint", errOf(f.ParseRange("::image/png::", 2, 11)),
-			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintTypes, Bound: -1}},
+			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintTypes, Count: -1, Bound: -1}},
 		{"Append", errOf(f.Append(nil, mustParse(t, "image/png"))),
-			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintTypes, Bound: -1}},
+			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintTypes, Count: -1, Bound: -1}},
 		{"Append, the zero MediaType", errOf(httpfield.StandardMediaType.Append(nil, httpfield.MediaType{})),
 			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonNoSlash, Index: -1}},
 		{"AppendParts", errOf(f.AppendParts(nil, "::text/html;a::", 2, 13, 6, 11)),
 			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonParameterName, Index: 11}},
 		{"AppendString, a length", errOf(f.AppendString(nil, "a/b")),
-			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMinLength, Bound: 4}},
+			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMinLength, Count: 3, Bound: 4}},
 	} {
 		if fmt.Sprintf("%#v", tc.err) != fmt.Sprintf("%#v", tc.want) {
 			t.Errorf("%s: %#v, want %#v", tc.name, tc.err, tc.want)

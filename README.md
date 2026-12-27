@@ -338,7 +338,9 @@ of one's own.
 
 A `*MediaTypeConstraintError` holds the figure the text was held to as `Bound`, an `int64`: the
 `MinLength` or the `MaxLength` in code points, and -1 for `AllowParameters`, `Types` and
-`Suffixes`, which have none. A caller who sets its own `MaxLength` tells by it which setting refused
+`Suffixes`, which have none. Before it, `Count` holds the text's length in code points, of a read
+the text or the range read and of a write the text it would have written, and -1 where the
+constraint is no length. A caller who sets its own `MaxLength` tells by it which setting refused
 a text. A `*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a
 `MediaTypeParserError`, an interface that these two types alone implement: `errors.As` finds either
 by it, and a type switch over one has a `default`, since a later version may add a kind. The
@@ -505,8 +507,8 @@ where the weight is not 1,000; of an `Accept`, the ranges joined by `", "`. `App
 `AppendMediaRange` write it, judged by its length alone, which may be longer than the text read;
 the zero `MediaRange` is refused with `NO_SLASH` at 0. `AppendString` writes a text as it is, where
 `ParseString` reads it. A refusal is an `*AcceptSyntaxError`, with an `AcceptReason` and an index
-in bytes, or an `*AcceptConstraintError`, with an `AcceptConstraint` and its `Bound`, both an
-`AcceptParserError`.
+in bytes, or an `*AcceptConstraintError`, with an `AcceptConstraint`, the text's `Count` in code
+points and its `Bound`, both an `AcceptParserError`.
 
 ### From 1.0.0
 
@@ -520,6 +522,7 @@ in bytes, or an `*AcceptConstraintError`, with an `AcceptConstraint` and its `Bo
 | `parser.Violation(mediaType)` | `f.Writable(mediaType)`, or the `*MediaTypeConstraintError` of `f.Append(nil, mediaType)` |
 | the zero `MediaTypeParser`, the parser beside an error | `StandardMediaType`; the format beside an error is nil |
 | `MediaTypeConstraintError.Bound`, an `int` | an `int64` |
+| `MediaTypeConstraintError{Constraint, Bound}` | `MediaTypeConstraintError{Constraint, Count, Bound}`: `Count` is new, before `Bound` |
 | `MarshalText` of a media type of more than 1,024 code points | refused, for `MaxLength` |
 | `MarshalText` of the zero `MediaType`, an error of its own | a `*MediaTypeSyntaxError`, `NO_SLASH` at -1 |
 
@@ -577,13 +580,14 @@ the call alone. The text is read to its end, and the answer is formatted after t
 | a text refused at its last octet, whatever the reason | 1,024 octets | 2.5 us | the 24 B of the error |
 | a text refused at its last octet, whatever the reason | 8,192 octets | 16.4 to 16.6 us | the 24 B of the error |
 | a text with no `/` | 8,192 octets | 2.5 to 2.6 us | the 24 B of the error |
-| a text refused for its length | 1,025 characters of ASCII | 0.59 us | the 24 B of the error |
-| a text refused for its length | 8,193 characters of ASCII | 4.6 us | the 24 B of the error |
-| a text refused for its length | 1,025 characters of 2 octets | 2.6 us | the 24 B of the error |
-| a text refused for its length | 8,193 characters of 2 octets | 20.1 to 20.6 us | the 24 B of the error |
-| a text refused for its length | 1,025 characters of 3 octets | 4.3 us | the 24 B of the error |
-| a text refused for its length | 8,193 characters of 3 octets | 34 us | the 24 B of the error |
-| a text refused for its length, which its octets settle | 1,025 or 8,193 characters of 4 octets | 21 ns | the 24 B of the error |
+| a text refused for its length | 1,025 characters of ASCII | 0.81 to 0.84 us | the 32 B of the error |
+| a text refused for its length | 8,193 characters of ASCII | 6.5 to 6.8 us | the 32 B of the error |
+| a text refused for its length | 1,025 characters of 2 octets | 4.0 us | the 32 B of the error |
+| a text refused for its length | 8,193 characters of 2 octets | 33 to 37 us | the 32 B of the error |
+| a text refused for its length | 1,025 characters of 3 octets | 6.2 to 6.4 us | the 32 B of the error |
+| a text refused for its length | 8,193 characters of 3 octets | 51 to 53 us | the 32 B of the error |
+| a text refused for its length, which its octets settle, and then counted | 1,025 characters of 4 octets | 2.5 us | the 32 B of the error |
+| a text refused for its length, which its octets settle, and then counted | 8,193 characters of 4 octets | 21 to 23 us | the 32 B of the error |
 | a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 1,024 characters, 4,096 octets | 7.6 us | the 24 B of the error |
 | a text of 4-octet characters at the maximum, with no `/`: the dearest refusal found | 8,192 characters, 32,768 octets | 58 us | the 24 B of the error |
 | a text of 3-octet characters at the maximum, with no `/` | 8,192 characters, 24,576 octets | 40 us | the 24 B of the error |
@@ -593,20 +597,26 @@ The time of a read is the judging and then the building. A text of no more octet
 is not counted, since it cannot hold more code points than it has octets, and every media type that
 is read is ASCII, so no read row above holds a count. Judging costs about 2.5 us for 1,024 octets of
 parameters and 16.5 us for 8,192, the rows of a text refused at its last octet, since each name is
-hashed and found in the table. A text one octet past the maximum is counted, which costs 0.6 us for
-1,024 octets of ASCII and 4.6 us for 8,192: what the refusal of such a text costs. Building sorts
+hashed and found in the table. A text one octet past the maximum is counted to the bound, and then
+whole by the error, which costs 0.8 us for 1,025 octets of ASCII and 6.5 to 6.8 us for 8,193:
+what the refusal of such a text costs. Building sorts
 the parameters, so a text of parameters out of order costs more than the same in order: 8,192 octets
 are 7.4 times 1,024 in order, and 8.5 times in random order, not eight times, since a sort of 1,364
 names takes more than 6.7 times the time of a sort of 204.
 
-A text refused for its length is counted and not scanned. It is not read at all where its octets
-settle the answer: a text of more than four times the maximum in octets, since a code point is at
-most four of them, and a text of fewer octets than the least. A text between is read by the count,
-at about 1.7 GB/s for ASCII and 0.7 to 0.8 GB/s for characters of two or three octets, so it costs
-more than the refusal of one of the same octets in ASCII. The dearest refusal found is a text of
-the most code points that the maximum admits, in characters of four octets, which the count reads
+A text refused for its length is counted and not scanned. Its judgement reads none of it where its
+octets settle the answer: a text of more than four times the maximum in octets, since a code point
+is at most four of them, and a text of fewer octets than the least. `Valid`, the quiet reads and the
+checks read no more than that. The library's own error counts the text whole once it is refused, so
+a read or a write that answers one reads the text by that count too. A text between is read by the
+count, at about 1.7 GB/s for ASCII and 0.7 to 0.8 GB/s for characters of two or three octets, so it
+costs more than the refusal of one of the same octets in ASCII. The dearest refusal found is a text
+of the most code points that the maximum admits, in characters of four octets, which the count reads
 whole and the scan then refuses for its form: 58 us at the upper bound, against 16.5 us for a text
-of ASCII refused at its last octet.
+of ASCII refused at its last octet. A text of more than four times the maximum is refused by its
+octets alone, but the library's error then counts it, so the refusal costs as the text grows: 0.2 ms
+for a MiB of ASCII, against 9 ns for `Valid` of it. A caller that reads text of no bound asks
+`Valid` or a `TryParse` first.
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
 stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,

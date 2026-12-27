@@ -526,7 +526,9 @@ func (f *AcceptFormat) bound(c AcceptConstraint) int64 {
 func refuseAccept[T text](f *AcceptFormat, text T, from, to int, j acceptJudged) error {
 	if f.read == nil {
 		if j.constraint != "" {
-			return &AcceptConstraintError{Constraint: j.constraint, Bound: f.bound(j.constraint)}
+			// The judgement read no more than the bound needed; the error counts the range whole.
+			return &AcceptConstraintError{Constraint: j.constraint, Count: codePoints(text[from:to]),
+				Bound: f.bound(j.constraint)}
 		}
 		return &AcceptSyntaxError{Reason: j.reason, Index: j.index}
 	}
@@ -541,7 +543,7 @@ func refuseAccept[T text](f *AcceptFormat, text T, from, to int, j acceptJudged)
 func (f *AcceptFormat) refuseWrite(text string, count int64, j acceptJudged) error {
 	if f.write == nil {
 		if j.constraint != "" {
-			return &AcceptConstraintError{Constraint: j.constraint, Bound: f.bound(j.constraint)}
+			return &AcceptConstraintError{Constraint: j.constraint, Count: count, Bound: f.bound(j.constraint)}
 		}
 		return &AcceptSyntaxError{Reason: j.reason, Index: j.index}
 	}
@@ -806,7 +808,7 @@ func (f *AcceptFormat) WritableMediaRange(r MediaRange) bool { return f.assessMe
 func (f *AcceptFormat) AppendString(dst []byte, text string) ([]byte, error) {
 	if j, _ := assessField(f, text, 0, len(text)); !j.ok() {
 		var count int64
-		if j.constraint != "" && f.write != nil {
+		if j.constraint != "" {
 			count = codePoints(text)
 		}
 		return dst, f.refuseWrite(text, count, j)

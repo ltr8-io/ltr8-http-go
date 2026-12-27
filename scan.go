@@ -25,7 +25,7 @@ func longerThan[T text](t T, max int64) bool {
 }
 
 // codePoints counts a text as its length is judged, each maximal subpart of ill-formed UTF-8 one.
-// Only a refusal handed to a caller's refusal counts it.
+// Only a length refusal counts it whole, once the judgement, which stops at the bound, refused it.
 func codePoints[T text](t T) int64 {
 	if s, ok := any(t).(string); ok {
 		return int64(units.CodePointsInString(s))
