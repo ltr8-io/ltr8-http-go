@@ -52,19 +52,19 @@ func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		n          int
-		options    httpfield.MediaTypeParserOptions
+		options    httpfield.MediaTypeOptions
 		plain      bool // The functions and the zero parser answer alike.
 		constraint httpfield.MediaTypeConstraint
 	}{
-		{"past four times the default", 4097, httpfield.MediaTypeParserOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
-		{"far past the default", 1 << 20, httpfield.MediaTypeParserOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times a maximum", 257, httpfield.MediaTypeParserOptions{MaxLength: new(64)}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeParserOptions{MaxLength: new(8192)}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times the default, a least set", 4097, httpfield.MediaTypeParserOptions{MinLength: new(8)}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"below a least", 7, httpfield.MediaTypeParserOptions{MinLength: new(8), MaxLength: new(64)}, false, httpfield.MediaTypeConstraintMinLength},
-		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeParserOptions{MaxLength: new(64), AllowParameters: new(false),
+		{"past four times the default", 4097, httpfield.MediaTypeOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
+		{"far past the default", 1 << 20, httpfield.MediaTypeOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times a maximum", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64))}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeOptions{MaxLength: new(int64(8192))}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"past four times the default, a least set", 4097, httpfield.MediaTypeOptions{MinLength: new(int64(8))}, false, httpfield.MediaTypeConstraintMaxLength},
+		{"below a least", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), MaxLength: new(int64(64))}, false, httpfield.MediaTypeConstraintMinLength},
+		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64)), AllowParameters: new(false),
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"below a least, with every other option", 7, httpfield.MediaTypeParserOptions{MinLength: new(8), AllowParameters: new(false),
+		{"below a least, with every other option", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), AllowParameters: new(false),
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMinLength},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,14 +73,31 @@ func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 			debug.SetPanicOnFault(true)
 			t.Cleanup(func() { debug.SetPanicOnFault(false) })
 			text := guardedText(t, tc.n)
-			parser, err := httpfield.NewMediaTypeParser(tc.options)
+			parser, err := httpfield.NewMediaTypeFormat(tc.options)
 			if err != nil {
 				t.Fatal(err)
 			}
-			entries := []entry{{"Parser.Parse", parser.Parse, parser.Valid}}
+			formats := []*httpfield.MediaTypeFormat{parser}
 			if tc.plain {
-				entries = append(entries, entry{"the function", httpfield.ParseMediaType, httpfield.ValidMediaType},
-					entry{"the zero parser", httpfield.MediaTypeParser{}.Parse, httpfield.MediaTypeParser{}.Valid})
+				formats = append(formats, httpfield.StandardMediaType)
+			}
+			var entries []entry
+			for _, f := range formats {
+				octets := func(s string) []byte { return unsafe.Slice(unsafe.StringData(s), len(s)) }
+				entries = append(entries,
+					entry{"Parse", f.Parse, f.Valid},
+					entry{"ParseRange", func(s string) (httpfield.MediaType, error) { return f.ParseRange(s, 0, len(s)) },
+						func(s string) bool { return f.ValidRange(s, 0, len(s)) }},
+					entry{"ParseBytes", func(s string) (httpfield.MediaType, error) { return f.ParseBytes(octets(s), 0, len(s)) },
+						func(s string) bool { return f.ValidBytes(octets(s), 0, len(s)) }},
+					entry{"ParseString", func(s string) (httpfield.MediaType, error) {
+						_, err := f.ParseString(s)
+						return httpfield.MediaType{}, err
+					}, func(s string) bool { _, ok := f.TryParseString(s); return ok }},
+					entry{"AppendString", func(s string) (httpfield.MediaType, error) {
+						_, err := f.AppendString(nil, s)
+						return httpfield.MediaType{}, err
+					}, f.WritableString})
 			}
 			for _, e := range entries {
 				func() {
@@ -120,8 +137,8 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 		}()
 	}
 	for name, read := range map[string]func(string){
-		"ParseMediaType": func(s string) { _, _ = httpfield.ParseMediaType(s) },
-		"ValidMediaType": func(s string) { sinkBool = httpfield.ValidMediaType(s) },
+		"ParseMediaType": func(s string) { _, _ = httpfield.StandardMediaType.Parse(s) },
+		"ValidMediaType": func(s string) { sinkBool = httpfield.StandardMediaType.Valid(s) },
 	} {
 		for _, n := range []int{1, 1024} {
 			func() {
@@ -134,7 +151,7 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 			}()
 		}
 	}
-	big, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	big, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +171,7 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 func TestAChangeUnderANameOfTheCallerChangesNothing(t *testing.T) {
 	buf := []byte("textimage+jsonxml")
 	name := func(from, to int) string { return unsafe.String(&buf[from], to-from) }
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
 		Types:    []string{name(0, 4), name(4, 9)},
 		Suffixes: []string{name(10, 14), name(14, 17)},
 	})
@@ -201,7 +218,7 @@ func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
 // them the count reads the text: of a maximum of 64, a text of 65 octets is read, and refused for
 // its length only where its code points are more than 64.
 func TestATextBetweenIsCountedByCodePoints(t *testing.T) {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(64)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(64))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,4 +246,87 @@ func TestATextBetweenIsCountedByCodePoints(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
+}
+
+// veryText records the memory of the text that a read refusal is handed.
+type veryText struct{ data *byte }
+
+func (v *veryText) Syntax(text string, _, _ int, _ *httpfield.MediaTypeFormat, _ httpfield.MediaTypeReason, _ int) error {
+	v.data = unsafe.StringData(text)
+	return errOwn
+}
+
+func (v *veryText) Length(text string, _, _ int, _ *httpfield.MediaTypeFormat, _ httpfield.MediaTypeConstraint, _, _ int64) error {
+	v.data = unsafe.StringData(text)
+	return errOwn
+}
+
+func (v *veryText) Constraint(text string, _, _ int, _ *httpfield.MediaTypeFormat, _ httpfield.MediaTypeConstraint, _, _ int) error {
+	v.data = unsafe.StringData(text)
+	return errOwn
+}
+
+// A read of a string hands its refusal the very string it was given, the same memory and not a
+// copy, whole and not the range alone, for each kind of refusal; a value function is handed it so
+// too. A write's refusal is handed the caller's own string by AppendString.
+func TestARefusalIsHandedTheVeryText(t *testing.T) {
+	v := &veryText{}
+	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(12)), Types: []string{"text"},
+		ReadRefusal: v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		text string
+		read func(string) error
+	}{
+		{"Parse, a syntax", "text/html;a", func(s string) error { _, err := f.Parse(s); return err }},
+		{"ParseRange, a length", "::text/html;a=b::", func(s string) error { _, err := f.ParseRange(s, 2, 15); return err }},
+		{"ParseStringRange, a constraint", "::image/png::", func(s string) error { _, err := f.ParseStringRange(s, 2, 11); return err }},
+		{"ParseMediaTypeValueRange", "::image/png::", func(s string) error {
+			_, err := httpfield.ParseMediaTypeValueRange(f, s, 2, 11, func(string, int, int, int, int) int { return 0 })
+			return err
+		}},
+	} {
+		text := strings.Clone(tc.text)
+		v.data = nil
+		if err := tc.read(text); err != errOwn || v.data != unsafe.StringData(text) {
+			t.Errorf("%s: %v, handed another text", tc.name, err)
+		}
+	}
+	var handed *byte
+	text := strings.Clone("::Text/HTML::")
+	_, err = httpfield.ParseMediaTypeValueRange(httpfield.StandardMediaType, text, 2, 11,
+		func(s string, _, _, _, _ int) int { handed = unsafe.StringData(s); return 0 })
+	if err != nil || handed != unsafe.StringData(text) {
+		t.Errorf("the value function is handed another text: %v", err)
+	}
+	w := &writtenText{}
+	g, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"text"}, WriteRefusal: w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{strings.Clone("text/html;a"), strings.Clone("image/png")} {
+		w.data = nil
+		if _, err := g.AppendString(nil, s); err != errOwn || w.data != unsafe.StringData(s) {
+			t.Errorf("%q: AppendString's refusal is handed another text: %v", s, err)
+		}
+	}
+}
+
+type writtenText struct{ data *byte }
+
+func (w *writtenText) Syntax(text string, _ *httpfield.MediaTypeFormat, _ httpfield.MediaTypeReason, _ int) error {
+	w.data = unsafe.StringData(text)
+	return errOwn
+}
+
+func (w *writtenText) Length(*httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int64, int64) error {
+	return errOwn
+}
+
+func (w *writtenText) Constraint(text string, _ *httpfield.MediaTypeFormat, _ httpfield.MediaTypeConstraint, _, _ int) error {
+	w.data = unsafe.StringData(text)
+	return errOwn
 }

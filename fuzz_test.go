@@ -22,12 +22,12 @@ func FuzzRead(f *testing.F) {
 		if err := compare(text); err != nil {
 			t.Fatalf("%q: %v", text, err)
 		}
-		var options httpfield.MediaTypeParserOptions
+		var options httpfield.MediaTypeOptions
 		if set&1 != 0 {
-			options.MinLength = new(int(min))
+			options.MinLength = new(int64(min))
 		}
 		if set&2 != 0 {
-			options.MaxLength = new(int(max))
+			options.MaxLength = new(int64(max))
 		}
 		if set&4 != 0 {
 			options.AllowParameters = new(false)
@@ -45,7 +45,7 @@ func FuzzRead(f *testing.F) {
 		if set&2 != 0 {
 			hi = int(max)
 		}
-		parser, err := httpfield.NewMediaTypeParser(options)
+		parser, err := httpfield.NewMediaTypeFormat(options)
 		if makes := hi >= 1 && hi <= 8192 && lo <= hi; (err == nil) != makes {
 			t.Fatalf("min %d, max %d: %v", lo, hi, err)
 		}
@@ -71,11 +71,11 @@ func FuzzRead(f *testing.F) {
 			if _, ok := err.(*httpfield.MediaTypeConstraintError); !ok {
 				t.Fatalf("%q: %v", text, err)
 			}
-			if v, bad := parser.Violation(mustParse(t, text)); !bad || err.Error() != (&httpfield.MediaTypeConstraintError{Constraint: v}).Error() {
+			if v, bad := constraintOf(t, parser, mustParse(t, text)); !bad || err.Error() != (&httpfield.MediaTypeConstraintError{Constraint: v, Bound: -1}).Error() {
 				t.Fatalf("%q: %v, and Violation says %q", text, err, v)
 			}
 		default:
-			if v, bad := parser.Violation(got); bad {
+			if v, bad := constraintOf(t, parser, got); bad {
 				t.Fatalf("%q: read, and Violation says %q", text, v)
 			}
 		}

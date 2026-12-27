@@ -16,46 +16,155 @@ import (
 	httpfield "ltr8.io/http"
 )
 
-// The surface is what the hub's docs/surface.md lists for the Go and nothing more: what is public
-// after 1.0.0 cannot be taken away. A name added here is added to the hub's docs/surface.md too.
+// The surface is what the hub's docs/surface.md lists for the Go and nothing more: a name that is
+// public is taken away only by a break that the changelog records. A name added here is added to
+// the hub's docs/surface.md too.
 var wantSurface = []string{
 	"MediaType", "MediaType.Equal", "MediaType.MarshalText", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
 	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaType.UnmarshalText", "MediaTypeConstraint",
 	"MediaTypeConstraintAllowParameters", "MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
 	"MediaTypeConstraintError.Bound", "MediaTypeConstraintError.Error", "MediaTypeParserError", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
-	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes", "MediaTypeParser", "MediaTypeParser.Parse",
-	"MediaTypeParser.Valid", "MediaTypeParser.Violation", "MediaTypeParserOptions",
-	"MediaTypeParserOptions.AllowParameters", "MediaTypeParserOptions.MaxLength", "MediaTypeParserOptions.MinLength",
-	"MediaTypeParserOptions.Suffixes", "MediaTypeParserOptions.Types", "MediaTypeReason",
+	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes",
+	"MediaTypeFormat", "MediaTypeFormat.AllowParameters", "MediaTypeFormat.Append", "MediaTypeFormat.AppendParts",
+	"MediaTypeFormat.AppendString", "MediaTypeFormat.MaxLength", "MediaTypeFormat.MinLength", "MediaTypeFormat.Parse",
+	"MediaTypeFormat.ParseBytes", "MediaTypeFormat.ParseRange", "MediaTypeFormat.ParseString",
+	"MediaTypeFormat.ParseStringBytes", "MediaTypeFormat.ParseStringRange", "MediaTypeFormat.Suffixes",
+	"MediaTypeFormat.TryParse", "MediaTypeFormat.TryParseBytes", "MediaTypeFormat.TryParseRange",
+	"MediaTypeFormat.TryParseString", "MediaTypeFormat.TryParseStringBytes", "MediaTypeFormat.TryParseStringRange",
+	"MediaTypeFormat.Types", "MediaTypeFormat.Valid", "MediaTypeFormat.ValidBytes", "MediaTypeFormat.ValidRange",
+	"MediaTypeFormat.Writable", "MediaTypeFormat.WritableParts", "MediaTypeFormat.WritableString",
+	"MediaTypeOptions", "MediaTypeOptions.AllowParameters", "MediaTypeOptions.MaxLength", "MediaTypeOptions.MinLength",
+	"MediaTypeOptions.ReadRefusal", "MediaTypeOptions.Suffixes", "MediaTypeOptions.Types", "MediaTypeOptions.WriteRefusal",
+	"MediaTypeReadRefusal", "MediaTypeValue", "MediaTypeWriteRefusal",
+	"MediaTypeReason",
 	"MediaTypeReasonDuplicateParameter", "MediaTypeReasonMediaRange", "MediaTypeReasonNoSlash",
 	"MediaTypeReasonNoValue", "MediaTypeReasonParameterName", "MediaTypeReasonQuotedCharacter",
 	"MediaTypeReasonQuotedPair", "MediaTypeReasonSeparator", "MediaTypeReasonSubtypeCharacter",
 	"MediaTypeReasonSubtypeLength", "MediaTypeReasonTrailingWhitespace", "MediaTypeReasonTypeCharacter",
 	"MediaTypeReasonTypeLength", "MediaTypeReasonUnclosedQuote", "MediaTypeSyntaxError",
-	"MediaTypeSyntaxError.Error", "MediaTypeSyntaxError.Index", "MediaTypeSyntaxError.Reason", "NewMediaTypeParser",
-	"ParseMediaType", "ValidMediaType", "ValidMediaTypeName",
+	"MediaTypeSyntaxError.Error", "MediaTypeSyntaxError.Index", "MediaTypeSyntaxError.Reason", "NewMediaTypeFormat",
+	"ParseMediaTypeValue", "ParseMediaTypeValueBytes", "ParseMediaTypeValueRange", "StandardMediaType",
+	"TryParseMediaTypeValue", "TryParseMediaTypeValueBytes", "TryParseMediaTypeValueRange", "ValidMediaTypeName",
 }
+
+type (
+	mt  = httpfield.MediaType
+	mtf = httpfield.MediaTypeFormat
+)
 
 // What the signatures are, which compile or do not.
 var (
-	_ func(string) (httpfield.MediaType, error)                                                  = httpfield.ParseMediaType
-	_ func(string) bool                                                                          = httpfield.ValidMediaType
-	_ func(string) bool                                                                          = httpfield.ValidMediaTypeName
-	_ func(httpfield.MediaTypeParserOptions) (httpfield.MediaTypeParser, error)                  = httpfield.NewMediaTypeParser
-	_ func(httpfield.MediaTypeParser, string) (httpfield.MediaType, error)                       = httpfield.MediaTypeParser.Parse
-	_ func(httpfield.MediaTypeParser, string) bool                                               = httpfield.MediaTypeParser.Valid
-	_ func(httpfield.MediaTypeParser, httpfield.MediaType) (httpfield.MediaTypeConstraint, bool) = httpfield.MediaTypeParser.Violation
-	_ func(httpfield.MediaType) string                                                           = httpfield.MediaType.Type
-	_ func(httpfield.MediaType) string                                                           = httpfield.MediaType.Subtype
-	_ func(httpfield.MediaType) (string, bool)                                                   = httpfield.MediaType.Suffix
-	_ func(httpfield.MediaType, string) (string, bool)                                           = httpfield.MediaType.Parameter
-	_ func(httpfield.MediaType, httpfield.MediaType) bool                                        = httpfield.MediaType.Equal
-	_ func(httpfield.MediaType) string                                                           = httpfield.MediaType.String
-	_ func(httpfield.MediaType) ([]byte, error)                                                  = httpfield.MediaType.MarshalText
-	_ func(*httpfield.MediaType, []byte) error                                                   = (*httpfield.MediaType).UnmarshalText
-	_ encoding.TextMarshaler                                                                     = httpfield.MediaType{}
-	_ encoding.TextUnmarshaler                                                                   = (*httpfield.MediaType)(nil)
+	_ *mtf                                                                     = httpfield.StandardMediaType
+	_ func(string) bool                                                        = httpfield.ValidMediaTypeName
+	_ func(httpfield.MediaTypeOptions) (*mtf, error)                           = httpfield.NewMediaTypeFormat
+	_ func(*mtf, string) (mt, error)                                           = (*mtf).Parse
+	_ func(*mtf, string, int, int) (mt, error)                                 = (*mtf).ParseRange
+	_ func(*mtf, []byte, int, int) (mt, error)                                 = (*mtf).ParseBytes
+	_ func(*mtf, string) (mt, bool)                                            = (*mtf).TryParse
+	_ func(*mtf, string, int, int) (mt, bool)                                  = (*mtf).TryParseRange
+	_ func(*mtf, []byte, int, int) (mt, bool)                                  = (*mtf).TryParseBytes
+	_ func(*mtf, string) (string, error)                                       = (*mtf).ParseString
+	_ func(*mtf, string, int, int) (string, error)                             = (*mtf).ParseStringRange
+	_ func(*mtf, []byte, int, int) (string, error)                             = (*mtf).ParseStringBytes
+	_ func(*mtf, string) (string, bool)                                        = (*mtf).TryParseString
+	_ func(*mtf, string, int, int) (string, bool)                              = (*mtf).TryParseStringRange
+	_ func(*mtf, []byte, int, int) (string, bool)                              = (*mtf).TryParseStringBytes
+	_ func(*mtf, string) bool                                                  = (*mtf).Valid
+	_ func(*mtf, string, int, int) bool                                        = (*mtf).ValidRange
+	_ func(*mtf, []byte, int, int) bool                                        = (*mtf).ValidBytes
+	_ func(*mtf, []byte, mt) ([]byte, error)                                   = (*mtf).Append
+	_ func(*mtf, []byte, string) ([]byte, error)                               = (*mtf).AppendString
+	_ func(*mtf, []byte, string, int, int, int, int) ([]byte, error)           = (*mtf).AppendParts
+	_ func(*mtf, mt) bool                                                      = (*mtf).Writable
+	_ func(*mtf, string) bool                                                  = (*mtf).WritableString
+	_ func(*mtf, string, int, int, int, int) bool                              = (*mtf).WritableParts
+	_ func(*mtf) int64                                                         = (*mtf).MinLength
+	_ func(*mtf) int64                                                         = (*mtf).MaxLength
+	_ func(*mtf) bool                                                          = (*mtf).AllowParameters
+	_ func(*mtf) ([]string, bool)                                              = (*mtf).Types
+	_ func(*mtf) ([]string, bool)                                              = (*mtf).Suffixes
+	_ func(*mtf, string, httpfield.MediaTypeValue[int]) (int, error)           = httpfield.ParseMediaTypeValue[int]
+	_ func(*mtf, string, int, int, httpfield.MediaTypeValue[int]) (int, error) = httpfield.ParseMediaTypeValueRange[int]
+	_ func(*mtf, []byte, int, int, httpfield.MediaTypeValue[int]) (int, error) = httpfield.ParseMediaTypeValueBytes[int]
+	_ func(*mtf, string, httpfield.MediaTypeValue[int]) (int, bool)            = httpfield.TryParseMediaTypeValue[int]
+	_ func(*mtf, string, int, int, httpfield.MediaTypeValue[int]) (int, bool)  = httpfield.TryParseMediaTypeValueRange[int]
+	_ func(*mtf, []byte, int, int, httpfield.MediaTypeValue[int]) (int, bool)  = httpfield.TryParseMediaTypeValueBytes[int]
+	_ httpfield.MediaTypeValue[int]                                            = func(string, int, int, int, int) int { return 0 }
+	_ func(mt) string                                                          = mt.Type
+	_ func(mt) string                                                          = mt.Subtype
+	_ func(mt) (string, bool)                                                  = mt.Suffix
+	_ func(mt, string) (string, bool)                                          = mt.Parameter
+	_ func(mt, mt) bool                                                        = mt.Equal
+	_ func(mt) string                                                          = mt.String
+	_ func(mt) ([]byte, error)                                                 = mt.MarshalText
+	_ func(*mt, []byte) error                                                  = (*mt).UnmarshalText
+	_ encoding.TextMarshaler                                                   = mt{}
+	_ encoding.TextUnmarshaler                                                 = (*mt)(nil)
 )
+
+// The refusals' methods are these, by name and signature, and a type of a caller's that holds
+// them is a refusal.
+type (
+	readRefusal  struct{}
+	writeRefusal struct{}
+)
+
+func (readRefusal) Syntax(string, int, int, *mtf, httpfield.MediaTypeReason, int) error { return nil }
+func (readRefusal) Length(string, int, int, *mtf, httpfield.MediaTypeConstraint, int64, int64) error {
+	return nil
+}
+func (readRefusal) Constraint(string, int, int, *mtf, httpfield.MediaTypeConstraint, int, int) error {
+	return nil
+}
+func (writeRefusal) Syntax(string, *mtf, httpfield.MediaTypeReason, int) error { return nil }
+func (writeRefusal) Length(*mtf, httpfield.MediaTypeConstraint, int64, int64) error {
+	return nil
+}
+func (writeRefusal) Constraint(string, *mtf, httpfield.MediaTypeConstraint, int, int) error {
+	return nil
+}
+
+var (
+	_ httpfield.MediaTypeReadRefusal  = readRefusal{}
+	_ httpfield.MediaTypeWriteRefusal = writeRefusal{}
+)
+
+// Each refusal has exactly these methods, so that a caller's own type of them is one.
+func TestTheRefusalsMethods(t *testing.T) {
+	for _, tc := range []struct {
+		typ     reflect.Type
+		methods []string
+	}{
+		{reflect.TypeFor[httpfield.MediaTypeReadRefusal](), []string{"Constraint", "Length", "Syntax"}},
+		{reflect.TypeFor[httpfield.MediaTypeWriteRefusal](), []string{"Constraint", "Length", "Syntax"}},
+	} {
+		var got []string
+		for i := range tc.typ.NumMethod() {
+			got = append(got, tc.typ.Method(i).Name)
+		}
+		if !slices.Equal(got, tc.methods) {
+			t.Errorf("%v has the methods %v, want %v", tc.typ, got, tc.methods)
+		}
+	}
+}
+
+// No two reads of one shape answer one type, and no two writes, so that a caller who binds by the
+// signature finds one: the checks and the quiet reads, which answer a bool, apart.
+func TestNoTwoReadsShareAShape(t *testing.T) {
+	typ := reflect.TypeFor[*httpfield.MediaTypeFormat]()
+	seen := map[reflect.Type]string{}
+	for i := range typ.NumMethod() {
+		m := typ.Method(i)
+		shape := m.Type
+		if shape.NumOut() == 1 || shape.NumOut() == 2 && shape.Out(1) == reflect.TypeFor[bool]() {
+			continue
+		}
+		if other, ok := seen[shape]; ok {
+			t.Errorf("%s and %s share the shape %v", other, m.Name, shape)
+		}
+		seen[shape] = m.Name
+	}
+}
 
 func sources(t *testing.T) (*token.FileSet, []*ast.File) {
 	t.Helper()
@@ -215,7 +324,10 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaTypeReason](), reflect.String, "MediaTypeReason"},
 		{reflect.TypeFor[httpfield.MediaTypeConstraint](), reflect.String, "MediaTypeConstraint"},
 		{reflect.TypeFor[httpfield.MediaType](), reflect.Struct, "MediaType"},
-		{reflect.TypeFor[httpfield.MediaTypeParser](), reflect.Struct, "MediaTypeParser"},
+		{reflect.TypeFor[httpfield.MediaTypeFormat](), reflect.Struct, "MediaTypeFormat"},
+		{reflect.TypeFor[httpfield.MediaTypeReadRefusal](), reflect.Interface, "MediaTypeReadRefusal"},
+		{reflect.TypeFor[httpfield.MediaTypeWriteRefusal](), reflect.Interface, "MediaTypeWriteRefusal"},
+		{reflect.TypeFor[httpfield.MediaTypeValue[int]](), reflect.Func, "MediaTypeValue[int]"},
 	} {
 		if tc.typ.Kind() != tc.kind || tc.typ.PkgPath() != path || tc.typ.Name() != tc.name {
 			t.Errorf("%v is %v, named %q of %q", tc.typ, tc.typ.Kind(), tc.typ.Name(), tc.typ.PkgPath())
@@ -239,7 +351,7 @@ func TestTheKindOfEachName(t *testing.T) {
 	}
 	errorType := reflect.TypeFor[error]()
 	for _, value := range []any{httpfield.MediaTypeSyntaxError{}, httpfield.MediaTypeConstraintError{}, httpfield.MediaType{},
-		httpfield.MediaTypeParser{}, httpfield.MediaTypeParserOptions{}} {
+		httpfield.MediaTypeFormat{}, httpfield.MediaTypeOptions{}} {
 		if reflect.TypeOf(value).Implements(errorType) {
 			t.Errorf("a %T as a value is an error: only its pointer is", value)
 		}
@@ -263,11 +375,13 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaTypeSyntaxError](), []field{
 			{"Reason", reflect.TypeFor[httpfield.MediaTypeReason]()}, {"Index", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeConstraintError](), []field{
-			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}, {"Bound", reflect.TypeFor[int]()}}},
-		{reflect.TypeFor[httpfield.MediaTypeParserOptions](), []field{
-			{"MinLength", reflect.TypeFor[*int]()}, {"MaxLength", reflect.TypeFor[*int]()},
+			{"Constraint", reflect.TypeFor[httpfield.MediaTypeConstraint]()}, {"Bound", reflect.TypeFor[int64]()}}},
+		{reflect.TypeFor[httpfield.MediaTypeOptions](), []field{
+			{"MinLength", reflect.TypeFor[*int64]()}, {"MaxLength", reflect.TypeFor[*int64]()},
 			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
-			{"Suffixes", reflect.TypeFor[[]string]()}}},
+			{"Suffixes", reflect.TypeFor[[]string]()},
+			{"ReadRefusal", reflect.TypeFor[httpfield.MediaTypeReadRefusal]()},
+			{"WriteRefusal", reflect.TypeFor[httpfield.MediaTypeWriteRefusal]()}}},
 	} {
 		// A field that is not exported is no part of the surface, and there is none.
 		exported := 0
@@ -290,29 +404,39 @@ func TestTheKindOfEachName(t *testing.T) {
 			}
 		}
 	}
-	// A MediaType and a MediaTypeParser show no field: each is made by a read or by a function, and
+	// A MediaType and a MediaTypeFormat show no field: each is made by a read or by a function, and
 	// a field that a caller could set would let it make a value that no read gives.
-	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaType](), reflect.TypeFor[httpfield.MediaTypeParser]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[httpfield.MediaType](), reflect.TypeFor[httpfield.MediaTypeFormat]()} {
 		for field := range typ.Fields() {
 			if field.IsExported() || field.Anonymous {
 				t.Errorf("%v field %s is exported or embedded", typ, field.Name)
 			}
 		}
 	}
+	// A MediaTypeFormat is not comparable either: two formats of different options may admit the
+	// same texts, and == would tell them apart.
+	if reflect.TypeFor[httpfield.MediaTypeFormat]().Comparable() {
+		t.Error("a MediaTypeFormat is comparable")
+	}
 	// A MediaType holds a slice, which is why == does not compile: a guard of [0]func() does not
 	// stand in its place, and a field of a type that == takes would make it compile.
 	if reflect.TypeFor[httpfield.MediaType]().Comparable() {
 		t.Error("a MediaType is comparable")
 	}
-	// Each method is on the receiver that the surface says: the value for a MediaType and a
-	// MediaTypeParser, and the pointer for an error.
+	// Each method is on the receiver that the surface says: the value for a MediaType, and the
+	// pointer for a MediaTypeFormat and an error.
 	for _, tc := range []struct {
 		typ     reflect.Type
 		methods []string
 	}{
 		{reflect.TypeFor[httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type"}},
 		{reflect.TypeFor[*httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type", "UnmarshalText"}},
-		{reflect.TypeFor[httpfield.MediaTypeParser](), []string{"Parse", "Valid", "Violation"}},
+		{reflect.TypeFor[httpfield.MediaTypeFormat](), nil},
+		{reflect.TypeFor[*httpfield.MediaTypeFormat](), []string{"AllowParameters", "Append", "AppendParts", "AppendString",
+			"MaxLength", "MinLength", "Parse", "ParseBytes", "ParseRange", "ParseString", "ParseStringBytes",
+			"ParseStringRange", "Suffixes", "TryParse", "TryParseBytes", "TryParseRange", "TryParseString",
+			"TryParseStringBytes", "TryParseStringRange", "Types", "Valid", "ValidBytes", "ValidRange", "Writable",
+			"WritableParts", "WritableString"}},
 		{reflect.TypeFor[*httpfield.MediaTypeSyntaxError](), []string{"Error"}},
 		{reflect.TypeFor[*httpfield.MediaTypeConstraintError](), []string{"Error"}},
 	} {
@@ -329,26 +453,26 @@ func TestTheKindOfEachName(t *testing.T) {
 		t.Error("a MediaType is no Stringer")
 	}
 	// A read answers its own error and not one that wraps it, as the type of the value itself.
-	parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(3), Types: []string{"x"}})
+	parser, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(3)), Types: []string{"x"}})
 	for name, tc := range map[string]struct {
 		err  func() error
 		want reflect.Type
 	}{
-		"ParseMediaType, a fault":  {func() error { _, err := httpfield.ParseMediaType("a"); return err }, reflect.TypeFor[*httpfield.MediaTypeSyntaxError]()},
-		"ParseMediaType, a length": {func() error { _, err := httpfield.ParseMediaType(strings.Repeat("a", 1025)); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
-		"Parser.Parse, a length":   {func() error { _, err := parser.Parse("a/bc"); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
-		"Parser.Parse, a type":     {func() error { _, err := parser.Parse("a/b"); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
-		"Parser.Parse, a fault":    {func() error { _, err := parser.Parse("ab"); return err }, reflect.TypeFor[*httpfield.MediaTypeSyntaxError]()},
-		"a media type that reads":  {func() error { _, err := parser.Parse("x/b"); return err }, nil},
+		"StandardMediaType, a fault":  {func() error { _, err := httpfield.StandardMediaType.Parse("a"); return err }, reflect.TypeFor[*httpfield.MediaTypeSyntaxError]()},
+		"StandardMediaType, a length": {func() error { _, err := httpfield.StandardMediaType.Parse(strings.Repeat("a", 1025)); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
+		"Format.Parse, a length":      {func() error { _, err := parser.Parse("a/bc"); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
+		"Format.Parse, a type":        {func() error { _, err := parser.Parse("a/b"); return err }, reflect.TypeFor[*httpfield.MediaTypeConstraintError]()},
+		"Format.Parse, a fault":       {func() error { _, err := parser.Parse("ab"); return err }, reflect.TypeFor[*httpfield.MediaTypeSyntaxError]()},
+		"a media type that reads":     {func() error { _, err := parser.Parse("x/b"); return err }, nil},
 	} {
 		if err := tc.err(); reflect.TypeOf(err) != tc.want {
 			t.Errorf("%s answers a %T, want %v", name, err, tc.want)
 		}
 	}
-	// A parser is made by a function, and its error is no error of a text.
-	if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(-1)}); err == nil ||
+	// A format is made by a function, and its error is no error of a text.
+	if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(-1))}); err == nil ||
 		reflect.TypeOf(err) == reflect.TypeFor[*httpfield.MediaTypeSyntaxError]() ||
 		reflect.TypeOf(err) == reflect.TypeFor[*httpfield.MediaTypeConstraintError]() {
-		t.Errorf("NewMediaTypeParser answers a %T for options of no parser", err)
+		t.Errorf("NewMediaTypeFormat answers a %T for options of no format", err)
 	}
 }

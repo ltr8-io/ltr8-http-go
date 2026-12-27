@@ -15,7 +15,7 @@ import (
 // encoding/json/v2 answers otherwise than encoding/json, in three places that the README names.
 // It builds from Go 1.27.
 func TestJSONV2(t *testing.T) {
-	a, _ := httpfield.ParseMediaType("a/b;c=d")
+	a, _ := httpfield.StandardMediaType.Parse("a/b;c=d")
 
 	// null sets the field to the zero MediaType, which v1 leaves as it was.
 	v := struct{ M httpfield.MediaType }{a}
