@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -1148,237 +1149,254 @@ func httpAcceptMembers() map[string][]string {
 
 // The figures at the pin: the cases judged, those each declaration skips, and each entry point's
 // times.
-var httpCounts = Counts{Run: 18040, Skipped: map[string]int{capLone: 385}, Asked: map[string]int{
-	"Accept.Ranges":                                            191984,
-	"Accept.String":                                            6280,
-	"Append(into a full slice)":                                12330,
-	"Append(into a full slice) again":                          354,
-	"Append(into room)":                                        12330,
-	"Append(into room) again":                                  354,
-	"AppendMediaRange(into a full slice)":                      1225,
-	"AppendMediaRange(into room)":                              1225,
-	"AppendParts(into a full slice)":                           5357,
-	"AppendParts(into a full slice) again":                     354,
-	"AppendParts(into room)":                                   5357,
-	"AppendParts(into room) again":                             354,
-	"AppendString(into a full slice)":                          35217,
-	"AppendString(into room)":                                  35217,
-	"AppendTokenOrQuotedString":                                365,
-	"IsOWSChar":                                                378,
-	"IsTchar":                                                  378,
-	"ListElementEnd":                                           15342,
-	"ListElementStart":                                         17780,
-	"MediaRange.Parameter":                                     90,
-	"MediaRange.Parameters":                                    322522,
-	"MediaRange.String":                                        256,
-	"MediaRange.Subtype":                                       322522,
-	"MediaRange.Type":                                          322522,
-	"MediaRange.Weight":                                        322522,
-	"MediaType.MarshalText":                                    1133,
-	"MediaType.Parameter":                                      795,
-	"MediaType.Parameters":                                     126648,
-	"MediaType.String":                                         1133,
-	"MediaType.Subtype":                                        126648,
-	"MediaType.Suffix":                                         126648,
-	"MediaType.Type":                                           126648,
-	"MediaType.UnmarshalText":                                  2254,
-	"NewAcceptFormat":                                          16,
-	"NewAcceptFormat with the reader's read refusal alone":     16,
-	"NewAcceptFormat with the reader's refusals":               16,
-	"NewAcceptFormat with the reader's write refusal alone":    16,
-	"NewMediaTypeFormat":                                       43,
-	"NewMediaTypeFormat with the reader's read refusal alone":  43,
-	"NewMediaTypeFormat with the reader's refusals":            43,
-	"NewMediaTypeFormat with the reader's write refusal alone": 43,
-	"OWSEnd":                                                      518,
-	"OWSStart":                                                    518,
-	"Parse(a string)":                                             36565,
-	"ParseBytes(among octets of no UTF-8)":                        36565,
-	"ParseBytes(among what it reads)":                             36565,
-	"ParseBytes(cut at its end)":                                  36565,
-	"ParseBytes(whole)":                                           36565,
-	"ParseBytes(with room past it)":                               36565,
-	"ParseFieldValue(a string)":                                   1011,
-	"ParseFieldValueBytes(among octets of no UTF-8)":              1011,
-	"ParseFieldValueBytes(among what it reads)":                   1011,
-	"ParseFieldValueBytes(cut at its end)":                        1011,
-	"ParseFieldValueBytes(whole)":                                 1011,
-	"ParseFieldValueBytes(with room past it)":                     1011,
-	"ParseFieldValueRange(among characters past U+FFFF)":          1011,
-	"ParseFieldValueRange(among no UTF-8)":                        1011,
-	"ParseFieldValueRange(among what it reads)":                   1011,
-	"ParseMediaRange(a string)":                                   3300,
-	"ParseMediaRangeBytes(among octets of no UTF-8)":              3300,
-	"ParseMediaRangeBytes(among what it reads)":                   3300,
-	"ParseMediaRangeBytes(cut at its end)":                        3300,
-	"ParseMediaRangeBytes(whole)":                                 3300,
-	"ParseMediaRangeBytes(with room past it)":                     3300,
-	"ParseMediaRangeRange(among characters past U+FFFF)":          3300,
-	"ParseMediaRangeRange(among no UTF-8)":                        3300,
-	"ParseMediaRangeRange(among what it reads)":                   3300,
-	"ParseMediaTypeValue(a string)":                               10977,
-	"ParseMediaTypeValueBytes(among octets of no UTF-8)":          10977,
-	"ParseMediaTypeValueBytes(among what it reads)":               10977,
-	"ParseMediaTypeValueBytes(cut at its end)":                    10977,
-	"ParseMediaTypeValueBytes(whole)":                             10977,
-	"ParseMediaTypeValueBytes(with room past it)":                 10977,
-	"ParseMediaTypeValueRange(among characters past U+FFFF)":      10977,
-	"ParseMediaTypeValueRange(among no UTF-8)":                    10977,
-	"ParseMediaTypeValueRange(among what it reads)":               10977,
-	"ParseQuotedString(a string)":                                 1200,
-	"ParseQuotedStringBytes(among octets of no UTF-8)":            1200,
-	"ParseQuotedStringBytes(among what it reads)":                 1200,
-	"ParseQuotedStringBytes(cut at its end)":                      1200,
-	"ParseQuotedStringBytes(whole)":                               1200,
-	"ParseQuotedStringBytes(with room past it)":                   1200,
-	"ParseQuotedStringRange(among characters past U+FFFF)":        1200,
-	"ParseQuotedStringRange(among no UTF-8)":                      1200,
-	"ParseQuotedStringRange(among what it reads)":                 1200,
-	"ParseRange(among characters past U+FFFF)":                    36565,
-	"ParseRange(among no UTF-8)":                                  36565,
-	"ParseRange(among what it reads)":                             36565,
-	"ParseString(a string)":                                       36401,
-	"ParseStringBytes(among octets of no UTF-8)":                  36401,
-	"ParseStringBytes(among what it reads)":                       36401,
-	"ParseStringBytes(cut at its end)":                            36401,
-	"ParseStringBytes(whole)":                                     36401,
-	"ParseStringBytes(with room past it)":                         36401,
-	"ParseStringRange(among characters past U+FFFF)":              36401,
-	"ParseStringRange(among no UTF-8)":                            36401,
-	"ParseStringRange(among what it reads)":                       36401,
-	"TokenEnd":                                                    518,
-	"TokenStart":                                                  518,
-	"TryParse(a string)":                                          36565,
-	"TryParseBytes(among octets of no UTF-8)":                     36565,
-	"TryParseBytes(among what it reads)":                          36565,
-	"TryParseBytes(cut at its end)":                               36565,
-	"TryParseBytes(whole)":                                        36565,
-	"TryParseBytes(with room past it)":                            36565,
-	"TryParseFieldValue(a string)":                                1011,
-	"TryParseFieldValueBytes(among octets of no UTF-8)":           1011,
-	"TryParseFieldValueBytes(among what it reads)":                1011,
-	"TryParseFieldValueBytes(cut at its end)":                     1011,
-	"TryParseFieldValueBytes(whole)":                              1011,
-	"TryParseFieldValueBytes(with room past it)":                  1011,
-	"TryParseFieldValueRange(among characters past U+FFFF)":       1011,
-	"TryParseFieldValueRange(among no UTF-8)":                     1011,
-	"TryParseFieldValueRange(among what it reads)":                1011,
-	"TryParseMediaRange(a string)":                                3300,
-	"TryParseMediaRangeBytes(among octets of no UTF-8)":           3300,
-	"TryParseMediaRangeBytes(among what it reads)":                3300,
-	"TryParseMediaRangeBytes(cut at its end)":                     3300,
-	"TryParseMediaRangeBytes(whole)":                              3300,
-	"TryParseMediaRangeBytes(with room past it)":                  3300,
-	"TryParseMediaRangeRange(among characters past U+FFFF)":       3300,
-	"TryParseMediaRangeRange(among no UTF-8)":                     3300,
-	"TryParseMediaRangeRange(among what it reads)":                3300,
-	"TryParseMediaTypeValue(a string)":                            10977,
-	"TryParseMediaTypeValueBytes(among octets of no UTF-8)":       10977,
-	"TryParseMediaTypeValueBytes(among what it reads)":            10977,
-	"TryParseMediaTypeValueBytes(cut at its end)":                 10977,
-	"TryParseMediaTypeValueBytes(whole)":                          10977,
-	"TryParseMediaTypeValueBytes(with room past it)":              10977,
-	"TryParseMediaTypeValueRange(among characters past U+FFFF)":   10977,
-	"TryParseMediaTypeValueRange(among no UTF-8)":                 10977,
-	"TryParseMediaTypeValueRange(among what it reads)":            10977,
-	"TryParseQuotedString(a string)":                              1200,
-	"TryParseQuotedStringBytes(among octets of no UTF-8)":         1200,
-	"TryParseQuotedStringBytes(among what it reads)":              1200,
-	"TryParseQuotedStringBytes(cut at its end)":                   1200,
-	"TryParseQuotedStringBytes(whole)":                            1200,
-	"TryParseQuotedStringBytes(with room past it)":                1200,
-	"TryParseQuotedStringRange(among characters past U+FFFF)":     1200,
-	"TryParseQuotedStringRange(among no UTF-8)":                   1200,
-	"TryParseQuotedStringRange(among what it reads)":              1200,
-	"TryParseRange(among characters past U+FFFF)":                 36565,
-	"TryParseRange(among no UTF-8)":                               36565,
-	"TryParseRange(among what it reads)":                          36565,
-	"TryParseString(a string)":                                    36401,
-	"TryParseStringBytes(among octets of no UTF-8)":               36401,
-	"TryParseStringBytes(among what it reads)":                    36401,
-	"TryParseStringBytes(cut at its end)":                         36401,
-	"TryParseStringBytes(whole)":                                  36401,
-	"TryParseStringBytes(with room past it)":                      36401,
-	"TryParseStringRange(among characters past U+FFFF)":           36401,
-	"TryParseStringRange(among no UTF-8)":                         36401,
-	"TryParseStringRange(among what it reads)":                    36401,
-	"Valid(a string)":                                             36565,
-	"ValidBytes(among octets of no UTF-8)":                        36565,
-	"ValidBytes(among what it reads)":                             36565,
-	"ValidBytes(cut at its end)":                                  36565,
-	"ValidBytes(whole)":                                           36565,
-	"ValidBytes(with room past it)":                               36565,
-	"ValidFieldName(a string)":                                    648,
-	"ValidFieldNameBytes(among octets of no UTF-8)":               648,
-	"ValidFieldNameBytes(among what it reads)":                    648,
-	"ValidFieldNameBytes(cut at its end)":                         648,
-	"ValidFieldNameBytes(whole)":                                  648,
-	"ValidFieldNameBytes(with room past it)":                      648,
-	"ValidFieldNameRange(among characters past U+FFFF)":           648,
-	"ValidFieldNameRange(among no UTF-8)":                         648,
-	"ValidFieldNameRange(among what it reads)":                    648,
-	"ValidFieldValue(a string)":                                   1011,
-	"ValidFieldValueBytes(among octets of no UTF-8)":              1011,
-	"ValidFieldValueBytes(among what it reads)":                   1011,
-	"ValidFieldValueBytes(cut at its end)":                        1011,
-	"ValidFieldValueBytes(whole)":                                 1011,
-	"ValidFieldValueBytes(with room past it)":                     1011,
-	"ValidFieldValueRange(among characters past U+FFFF)":          1011,
-	"ValidFieldValueRange(among no UTF-8)":                        1011,
-	"ValidFieldValueRange(among what it reads)":                   1011,
-	"ValidMediaRange(a string)":                                   3300,
-	"ValidMediaRangeBytes(among octets of no UTF-8)":              3300,
-	"ValidMediaRangeBytes(among what it reads)":                   3300,
-	"ValidMediaRangeBytes(cut at its end)":                        3300,
-	"ValidMediaRangeBytes(whole)":                                 3300,
-	"ValidMediaRangeBytes(with room past it)":                     3300,
-	"ValidMediaRangeRange(among characters past U+FFFF)":          3300,
-	"ValidMediaRangeRange(among no UTF-8)":                        3300,
-	"ValidMediaRangeRange(among what it reads)":                   3300,
-	"ValidMediaTypeName(a string)":                                353,
-	"ValidQuotedString(a string)":                                 1200,
-	"ValidQuotedStringBytes(among octets of no UTF-8)":            1200,
-	"ValidQuotedStringBytes(among what it reads)":                 1200,
-	"ValidQuotedStringBytes(cut at its end)":                      1200,
-	"ValidQuotedStringBytes(whole)":                               1200,
-	"ValidQuotedStringBytes(with room past it)":                   1200,
-	"ValidQuotedStringRange(among characters past U+FFFF)":        1200,
-	"ValidQuotedStringRange(among no UTF-8)":                      1200,
-	"ValidQuotedStringRange(among what it reads)":                 1200,
-	"ValidRange(among characters past U+FFFF)":                    36565,
-	"ValidRange(among no UTF-8)":                                  36565,
-	"ValidRange(among what it reads)":                             36565,
-	"ValidToken(a string)":                                        648,
-	"ValidTokenBytes(among octets of no UTF-8)":                   648,
-	"ValidTokenBytes(among what it reads)":                        648,
-	"ValidTokenBytes(cut at its end)":                             648,
-	"ValidTokenBytes(whole)":                                      648,
-	"ValidTokenBytes(with room past it)":                          648,
-	"ValidTokenRange(among characters past U+FFFF)":               648,
-	"ValidTokenRange(among no UTF-8)":                             648,
-	"ValidTokenRange(among what it reads)":                        648,
-	"Writable":                                                    12330,
-	"Writable again":                                              354,
-	"WritableMediaRange":                                          1225,
-	"WritableParts":                                               5357,
-	"WritableParts again":                                         354,
-	"WritableString":                                              35217,
-	"by NewAcceptFormat":                                          335370,
-	"by NewAcceptFormat with the reader's read refusal alone":     25347,
-	"by NewAcceptFormat with the reader's refusals":               335370,
-	"by NewAcceptFormat with the reader's write refusal alone":    310023,
-	"by NewMediaTypeFormat":                                       193995,
-	"by NewMediaTypeFormat with the reader's read refusal alone":  16839,
-	"by NewMediaTypeFormat with the reader's refusals":            193995,
-	"by NewMediaTypeFormat with the reader's write refusal alone": 177156,
-	"by StandardAccept":                                           332364,
-	"by StandardMediaType":                                        173211,
-	"by the package":                                              72079,
-	"held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them": 6,
-	"held by no write: the weight a field gives a media type is Accept.Weight, which answers an int and no text, and a value's case asks no More":   262,
-	"read again": 118,
-	"read back":  3077,
-}}
+var httpCounts = Counts{Run: 18040, Skipped: map[string]int{capLone: 385}, Asked: httpAskedOf(httpAsked)}
+
+// httpAsked is each name the run asks and its times, a line each, the figure first: a table that
+// every version of gofmt leaves as it is.
+const httpAsked = `
+191984 Accept.Ranges
+6280 Accept.String
+12330 Append(into a full slice)
+354 Append(into a full slice) again
+12330 Append(into room)
+354 Append(into room) again
+1225 AppendMediaRange(into a full slice)
+1225 AppendMediaRange(into room)
+5357 AppendParts(into a full slice)
+354 AppendParts(into a full slice) again
+5357 AppendParts(into room)
+354 AppendParts(into room) again
+35217 AppendString(into a full slice)
+35217 AppendString(into room)
+365 AppendTokenOrQuotedString
+378 IsOWSChar
+378 IsTchar
+15342 ListElementEnd
+17780 ListElementStart
+90 MediaRange.Parameter
+322522 MediaRange.Parameters
+256 MediaRange.String
+322522 MediaRange.Subtype
+322522 MediaRange.Type
+322522 MediaRange.Weight
+1133 MediaType.MarshalText
+795 MediaType.Parameter
+126648 MediaType.Parameters
+1133 MediaType.String
+126648 MediaType.Subtype
+126648 MediaType.Suffix
+126648 MediaType.Type
+2254 MediaType.UnmarshalText
+16 NewAcceptFormat
+16 NewAcceptFormat with the reader's read refusal alone
+16 NewAcceptFormat with the reader's refusals
+16 NewAcceptFormat with the reader's write refusal alone
+43 NewMediaTypeFormat
+43 NewMediaTypeFormat with the reader's read refusal alone
+43 NewMediaTypeFormat with the reader's refusals
+43 NewMediaTypeFormat with the reader's write refusal alone
+518 OWSEnd
+518 OWSStart
+36565 Parse(a string)
+36565 ParseBytes(among octets of no UTF-8)
+36565 ParseBytes(among what it reads)
+36565 ParseBytes(cut at its end)
+36565 ParseBytes(whole)
+36565 ParseBytes(with room past it)
+1011 ParseFieldValue(a string)
+1011 ParseFieldValueBytes(among octets of no UTF-8)
+1011 ParseFieldValueBytes(among what it reads)
+1011 ParseFieldValueBytes(cut at its end)
+1011 ParseFieldValueBytes(whole)
+1011 ParseFieldValueBytes(with room past it)
+1011 ParseFieldValueRange(among characters past U+FFFF)
+1011 ParseFieldValueRange(among no UTF-8)
+1011 ParseFieldValueRange(among what it reads)
+3300 ParseMediaRange(a string)
+3300 ParseMediaRangeBytes(among octets of no UTF-8)
+3300 ParseMediaRangeBytes(among what it reads)
+3300 ParseMediaRangeBytes(cut at its end)
+3300 ParseMediaRangeBytes(whole)
+3300 ParseMediaRangeBytes(with room past it)
+3300 ParseMediaRangeRange(among characters past U+FFFF)
+3300 ParseMediaRangeRange(among no UTF-8)
+3300 ParseMediaRangeRange(among what it reads)
+10977 ParseMediaTypeValue(a string)
+10977 ParseMediaTypeValueBytes(among octets of no UTF-8)
+10977 ParseMediaTypeValueBytes(among what it reads)
+10977 ParseMediaTypeValueBytes(cut at its end)
+10977 ParseMediaTypeValueBytes(whole)
+10977 ParseMediaTypeValueBytes(with room past it)
+10977 ParseMediaTypeValueRange(among characters past U+FFFF)
+10977 ParseMediaTypeValueRange(among no UTF-8)
+10977 ParseMediaTypeValueRange(among what it reads)
+1200 ParseQuotedString(a string)
+1200 ParseQuotedStringBytes(among octets of no UTF-8)
+1200 ParseQuotedStringBytes(among what it reads)
+1200 ParseQuotedStringBytes(cut at its end)
+1200 ParseQuotedStringBytes(whole)
+1200 ParseQuotedStringBytes(with room past it)
+1200 ParseQuotedStringRange(among characters past U+FFFF)
+1200 ParseQuotedStringRange(among no UTF-8)
+1200 ParseQuotedStringRange(among what it reads)
+36565 ParseRange(among characters past U+FFFF)
+36565 ParseRange(among no UTF-8)
+36565 ParseRange(among what it reads)
+36401 ParseString(a string)
+36401 ParseStringBytes(among octets of no UTF-8)
+36401 ParseStringBytes(among what it reads)
+36401 ParseStringBytes(cut at its end)
+36401 ParseStringBytes(whole)
+36401 ParseStringBytes(with room past it)
+36401 ParseStringRange(among characters past U+FFFF)
+36401 ParseStringRange(among no UTF-8)
+36401 ParseStringRange(among what it reads)
+518 TokenEnd
+518 TokenStart
+36565 TryParse(a string)
+36565 TryParseBytes(among octets of no UTF-8)
+36565 TryParseBytes(among what it reads)
+36565 TryParseBytes(cut at its end)
+36565 TryParseBytes(whole)
+36565 TryParseBytes(with room past it)
+1011 TryParseFieldValue(a string)
+1011 TryParseFieldValueBytes(among octets of no UTF-8)
+1011 TryParseFieldValueBytes(among what it reads)
+1011 TryParseFieldValueBytes(cut at its end)
+1011 TryParseFieldValueBytes(whole)
+1011 TryParseFieldValueBytes(with room past it)
+1011 TryParseFieldValueRange(among characters past U+FFFF)
+1011 TryParseFieldValueRange(among no UTF-8)
+1011 TryParseFieldValueRange(among what it reads)
+3300 TryParseMediaRange(a string)
+3300 TryParseMediaRangeBytes(among octets of no UTF-8)
+3300 TryParseMediaRangeBytes(among what it reads)
+3300 TryParseMediaRangeBytes(cut at its end)
+3300 TryParseMediaRangeBytes(whole)
+3300 TryParseMediaRangeBytes(with room past it)
+3300 TryParseMediaRangeRange(among characters past U+FFFF)
+3300 TryParseMediaRangeRange(among no UTF-8)
+3300 TryParseMediaRangeRange(among what it reads)
+10977 TryParseMediaTypeValue(a string)
+10977 TryParseMediaTypeValueBytes(among octets of no UTF-8)
+10977 TryParseMediaTypeValueBytes(among what it reads)
+10977 TryParseMediaTypeValueBytes(cut at its end)
+10977 TryParseMediaTypeValueBytes(whole)
+10977 TryParseMediaTypeValueBytes(with room past it)
+10977 TryParseMediaTypeValueRange(among characters past U+FFFF)
+10977 TryParseMediaTypeValueRange(among no UTF-8)
+10977 TryParseMediaTypeValueRange(among what it reads)
+1200 TryParseQuotedString(a string)
+1200 TryParseQuotedStringBytes(among octets of no UTF-8)
+1200 TryParseQuotedStringBytes(among what it reads)
+1200 TryParseQuotedStringBytes(cut at its end)
+1200 TryParseQuotedStringBytes(whole)
+1200 TryParseQuotedStringBytes(with room past it)
+1200 TryParseQuotedStringRange(among characters past U+FFFF)
+1200 TryParseQuotedStringRange(among no UTF-8)
+1200 TryParseQuotedStringRange(among what it reads)
+36565 TryParseRange(among characters past U+FFFF)
+36565 TryParseRange(among no UTF-8)
+36565 TryParseRange(among what it reads)
+36401 TryParseString(a string)
+36401 TryParseStringBytes(among octets of no UTF-8)
+36401 TryParseStringBytes(among what it reads)
+36401 TryParseStringBytes(cut at its end)
+36401 TryParseStringBytes(whole)
+36401 TryParseStringBytes(with room past it)
+36401 TryParseStringRange(among characters past U+FFFF)
+36401 TryParseStringRange(among no UTF-8)
+36401 TryParseStringRange(among what it reads)
+36565 Valid(a string)
+36565 ValidBytes(among octets of no UTF-8)
+36565 ValidBytes(among what it reads)
+36565 ValidBytes(cut at its end)
+36565 ValidBytes(whole)
+36565 ValidBytes(with room past it)
+648 ValidFieldName(a string)
+648 ValidFieldNameBytes(among octets of no UTF-8)
+648 ValidFieldNameBytes(among what it reads)
+648 ValidFieldNameBytes(cut at its end)
+648 ValidFieldNameBytes(whole)
+648 ValidFieldNameBytes(with room past it)
+648 ValidFieldNameRange(among characters past U+FFFF)
+648 ValidFieldNameRange(among no UTF-8)
+648 ValidFieldNameRange(among what it reads)
+1011 ValidFieldValue(a string)
+1011 ValidFieldValueBytes(among octets of no UTF-8)
+1011 ValidFieldValueBytes(among what it reads)
+1011 ValidFieldValueBytes(cut at its end)
+1011 ValidFieldValueBytes(whole)
+1011 ValidFieldValueBytes(with room past it)
+1011 ValidFieldValueRange(among characters past U+FFFF)
+1011 ValidFieldValueRange(among no UTF-8)
+1011 ValidFieldValueRange(among what it reads)
+3300 ValidMediaRange(a string)
+3300 ValidMediaRangeBytes(among octets of no UTF-8)
+3300 ValidMediaRangeBytes(among what it reads)
+3300 ValidMediaRangeBytes(cut at its end)
+3300 ValidMediaRangeBytes(whole)
+3300 ValidMediaRangeBytes(with room past it)
+3300 ValidMediaRangeRange(among characters past U+FFFF)
+3300 ValidMediaRangeRange(among no UTF-8)
+3300 ValidMediaRangeRange(among what it reads)
+353 ValidMediaTypeName(a string)
+1200 ValidQuotedString(a string)
+1200 ValidQuotedStringBytes(among octets of no UTF-8)
+1200 ValidQuotedStringBytes(among what it reads)
+1200 ValidQuotedStringBytes(cut at its end)
+1200 ValidQuotedStringBytes(whole)
+1200 ValidQuotedStringBytes(with room past it)
+1200 ValidQuotedStringRange(among characters past U+FFFF)
+1200 ValidQuotedStringRange(among no UTF-8)
+1200 ValidQuotedStringRange(among what it reads)
+36565 ValidRange(among characters past U+FFFF)
+36565 ValidRange(among no UTF-8)
+36565 ValidRange(among what it reads)
+648 ValidToken(a string)
+648 ValidTokenBytes(among octets of no UTF-8)
+648 ValidTokenBytes(among what it reads)
+648 ValidTokenBytes(cut at its end)
+648 ValidTokenBytes(whole)
+648 ValidTokenBytes(with room past it)
+648 ValidTokenRange(among characters past U+FFFF)
+648 ValidTokenRange(among no UTF-8)
+648 ValidTokenRange(among what it reads)
+12330 Writable
+354 Writable again
+1225 WritableMediaRange
+5357 WritableParts
+354 WritableParts again
+35217 WritableString
+335370 by NewAcceptFormat
+25347 by NewAcceptFormat with the reader's read refusal alone
+335370 by NewAcceptFormat with the reader's refusals
+310023 by NewAcceptFormat with the reader's write refusal alone
+193995 by NewMediaTypeFormat
+16839 by NewMediaTypeFormat with the reader's read refusal alone
+193995 by NewMediaTypeFormat with the reader's refusals
+177156 by NewMediaTypeFormat with the reader's write refusal alone
+332364 by StandardAccept
+173211 by StandardMediaType
+72079 by the package
+6 held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them
+262 held by no write: the weight a field gives a media type is Accept.Weight, which answers an int and no text, and a value's case asks no More
+118 read again
+3077 read back
+`
+
+func httpAskedOf(table string) map[string]int {
+	out := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSpace(table), "\n") {
+		figure, name, _ := strings.Cut(line, " ")
+		n, err := strconv.Atoi(figure)
+		if err != nil {
+			panic(fmt.Sprintf("the figure of %q: %v", line, err))
+		}
+		out[name] = n
+	}
+	return out
+}
 
 // ── the reader's caller refusals ────────────────────────────────────────────────────────────
 
