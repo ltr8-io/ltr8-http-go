@@ -291,7 +291,7 @@ func httpValueOf(format string) func(fields any) (any, error) {
 			}
 			return s, nil
 		case "accept-weight":
-			return fields, nil
+			return httpWeighed(fields)
 		}
 		if httpPastUpperBound(format, fields) {
 			return nil, nil
@@ -590,11 +590,44 @@ func httpWritesOf(format string) []Write {
 		return []Write{{Name: "AppendMediaRange", Args: held, Check: "WritableMediaRange"}}
 	case "accept":
 		return []Write{{Name: "Append", Args: held, Check: "Writable"}}
+	case "accept-weight":
+		return []Write{{Name: "httpWeight", Func: httpWeight,
+			Args: func(_, v any) ([]any, bool) { p := v.(httpWeighing); return []any{p.accept, p.media}, true }}}
 	case "token-or-quoted-string":
 		return []Write{{Name: "AppendTokenOrQuotedString", Func: httpfield.AppendTokenOrQuotedString,
 			Args: func(_, v any) ([]any, bool) { return []any{[]byte(nil), v}, true }}}
 	}
 	return nil
+}
+
+// An httpWeighing is a case of accept-weight as the port holds it: the field and the media type,
+// each read by the format of no option.
+type httpWeighing struct {
+	accept httpfield.Accept
+	media  httpfield.MediaType
+}
+
+func httpWeighed(fields any) (any, error) {
+	m, _ := fields.(map[string]any)
+	field, _ := m["accept"].(string)
+	text, _ := m["media_type"].(string)
+	a, err := httpfield.StandardAccept.Parse(field)
+	if err != nil {
+		return nil, fmt.Errorf("the field %q is not read: %v", field, err)
+	}
+	media, err := httpfield.StandardMediaType.Parse(text)
+	if err != nil {
+		return nil, fmt.Errorf("the media type %q is not read: %v", text, err)
+	}
+	return httpWeighing{a, media}, nil
+}
+
+// httpWeight is the write of a case of accept-weight: the weight Accept.Weight answers, in
+// thousandths, as the decimal digits the case's written states. The library writes no weight
+// alone, so the adapter spells the figure; Accept.Weight is set aside for that, and asked here of
+// every case.
+func httpWeight(a httpfield.Accept, m httpfield.MediaType) (string, error) {
+	return strconv.Itoa(a.Weight(m)), nil
 }
 
 // The cause a write of a value declines it for: a canonical text past the upper bound, which no
@@ -1076,11 +1109,6 @@ func httpFormatAdapter(format string) *FormatAdapter {
 	case "tchar", "ows-char", "token-end", "token-start", "ows-end", "ows-start", "list-elements",
 		"media-type", "media-range", "accept":
 		fa.More, fa.MoreRequired = httpMore, httpMoreRequired
-	case "accept-weight":
-		fa.Unwritten = func(*Case) string {
-			return "the weight a field gives a media type is Accept.Weight, which answers an int and no " +
-				"text, and a value's case asks no More"
-		}
 	case "token-or-quoted-string":
 		fa.Continues = [2]string{"a", "b"}
 		// The hub's docs/surface.md: AppendTokenOrQuotedString refuses with a *FieldSyntaxError,
@@ -1109,8 +1137,9 @@ func portAdapter() *Adapter {
 			"Accept.Equal":     "an equality of two values, which no case states; TestEqualityOfRangesAndFields",
 			"MediaRange.Matches": "whether a range matches a media type, which no case states; " +
 				"TestARangeMatches",
-			"Accept.Weight": "the weight a field gives a media type, which accept-weight states of a value, " +
-				"and a value's case asks no question that answers a figure; TestTheWeightOfAMediaType",
+			"Accept.Weight": "the weight a field gives a media type, which answers an int: the write httpWeight " +
+				"asks it of each case of accept-weight and writes it as the case's decimal digits; " +
+				"TestTheWeightOfAMediaType",
 		},
 		Sections: map[string]Section{
 			"The choices": {Why: "the choices within families, asked through their cases"},
@@ -1381,9 +1410,9 @@ const httpAsked = `
 177156 by NewMediaTypeFormat with the reader's write refusal alone
 332364 by StandardAccept
 173211 by StandardMediaType
-72079 by the package
+72341 by the package
 6 held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them
-262 held by no write: the weight a field gives a media type is Accept.Weight, which answers an int and no text, and a value's case asks no More
+262 httpWeight
 118 read again
 3077 read back
 `
