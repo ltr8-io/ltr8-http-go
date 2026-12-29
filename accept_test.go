@@ -494,6 +494,44 @@ func TestARangeMatches(t *testing.T) {
 	}
 }
 
+// Two ranges are equal where their canonical texts are, and two fields where their ranges are, in
+// order: a spelling apart is equal, and a weight, a parameter or an order apart is not.
+func TestEqualityOfRangesAndFields(t *testing.T) {
+	rng := func(text string) httpfield.MediaRange {
+		t.Helper()
+		r, err := httpfield.StandardAccept.ParseMediaRange(text)
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		return r
+	}
+	first := rng("text/html;level=1;q=0.5")
+	for _, same := range []string{"TEXT/HTML ; Level=\"1\" ; q=0.50", "text/html;level=1;Q=0.500"} {
+		if r := rng(same); !r.Equal(first) || !first.Equal(r) {
+			t.Errorf("%q is not equal to %q", same, first)
+		}
+	}
+	for _, other := range []string{"text/html;level=1", "text/html;level=2;q=0.5", "text/*;level=1;q=0.5",
+		"text/html;q=0.5"} {
+		if r := rng(other); r.Equal(first) || first.Equal(r) {
+			t.Errorf("%q is equal to %q", other, first)
+		}
+	}
+	if first.Equal(httpfield.MediaRange{}) {
+		t.Error("a range is equal to the zero one")
+	}
+	field := mustAccept(t, "text/html;q=0.5, */*")
+	if same := mustAccept(t, "TEXT/HTML;Q=0.50 ,*/*"); !same.Equal(field) || !field.Equal(same) {
+		t.Errorf("%q is not equal to %q", same, field)
+	}
+	for _, other := range []string{"*/*, text/html;q=0.5", "text/html;q=0.5", "text/html;q=0.5, */*, */*",
+		"text/html;q=0.4, */*"} {
+		if a := mustAccept(t, other); a.Equal(field) || field.Equal(a) {
+			t.Errorf("%q is equal to %q", other, field)
+		}
+	}
+}
+
 // An AcceptFormat is shared by goroutines, and each answers alike.
 func TestAnAcceptFormatIsSharedByGoroutines(t *testing.T) {
 	f := acceptFormat(t, httpfield.AcceptOptions{MaxLength: new(int64(200))})

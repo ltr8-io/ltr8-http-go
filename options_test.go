@@ -456,7 +456,7 @@ func TestALengthRefusalStatesTheLimit(t *testing.T) {
 
 func refusalOf(_ httpfield.MediaType, err error) error { return err }
 
-// The format of no option reads as StandardMediaType does: TestHub asks every case of both.
+// The format of no option reads as StandardMediaType does: the suite asks every case of both.
 var noOption = func() *httpfield.MediaTypeFormat {
 	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{})
 	if err != nil {

@@ -94,7 +94,11 @@ func TestEveryTestThatClaudeMdNamesExists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range matches {
+	reader, err := filepath.Glob(filepath.Join("hubsuite", "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range slices.Concat(matches, reader) {
 		raw, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -121,7 +125,7 @@ func TestEveryTestThatClaudeMdNamesExists(t *testing.T) {
 }
 
 // unnamed are the tests that hold no invariant of their own: the reader's, and this one.
-var unnamed = []string{"TestTextValues", "TestEveryTestThatClaudeMdNamesExists"}
+var unnamed = []string{"TestEveryTestThatClaudeMdNamesExists"}
 
 // No port is the reference: the README's Origin names the hub's documents, its suite and the
 // standards the port is written from, and no document of the port, nor a comment of its code, names

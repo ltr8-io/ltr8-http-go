@@ -126,19 +126,11 @@ func TestWhatMimeReadsOtherwise(t *testing.T) {
 // The suite's texts, each asked of mime and of this library, are tallied: what the README counts.
 // A moved pin may change the numbers, and shows here what it brings.
 func TestHowMimeAnswersTheSuite(t *testing.T) {
-	hub := hubDirectory(t, hubName, hubVariable)
-	cases, err := readSuite(hub, formats)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var texts, takes, refuses, takenByMimeOnly, takenByUsOnly, otherValue int
-	for _, c := range cases {
-		if c.format != "media-type" || len(c.options) != 0 || !c.hasText || c.ofOctets || c.loneSurrogate {
-			continue
-		}
+	for _, text := range mediaTypeTexts(t) {
 		texts++
-		ours, ourErr := httpfield.StandardMediaType.Parse(c.text)
-		_, params, err := mime.ParseMediaType(c.text)
+		ours, ourErr := httpfield.StandardMediaType.Parse(text)
+		_, params, err := mime.ParseMediaType(text)
 		switch {
 		case ourErr == nil:
 			takes++
