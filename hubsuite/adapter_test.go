@@ -1091,7 +1091,9 @@ func httpFormatAdapter(format string) *FormatAdapter {
 		fa.RefusalTypes = map[Kind]reflect.Type{KindSyntax: reflect.TypeFor[*httpfield.AcceptSyntaxError](),
 			KindConstraint: reflect.TypeFor[*httpfield.AcceptConstraintError]()}
 		fa.Spelling = func(_ *Case, fields any) (string, bool) { return httpCanonical(format, fields), true }
-		if format == "accept" {
+		// The text as given is written by AppendString where a field is read: of accept and
+		// accept-text, and not of media-range, whose text is one range and no field.
+		if format != "media-range" {
 			fa.WriteText = &WriteText{"AppendString", "WritableString"}
 		}
 		if format != "accept-text" {
@@ -1173,8 +1175,11 @@ func httpAcceptMembers() map[string][]string {
 			out[m+form] = []string{"accept"}
 		}
 	}
-	for _, m := range []string{"Append", "Writable", "AppendString", "WritableString"} {
+	for _, m := range []string{"Append", "Writable"} {
 		out[m] = []string{"accept"}
+	}
+	for _, m := range []string{"AppendString", "WritableString"} {
+		out[m] = []string{"accept", "accept-text"}
 	}
 	return out
 }
@@ -1198,8 +1203,8 @@ const httpAsked = `
 354 AppendParts(into a full slice) again
 5357 AppendParts(into room)
 354 AppendParts(into room) again
-35217 AppendString(into a full slice)
-35217 AppendString(into room)
+35381 AppendString(into a full slice)
+35381 AppendString(into room)
 365 AppendTokenOrQuotedString
 378 IsOWSChar
 378 IsTchar
@@ -1399,16 +1404,16 @@ const httpAsked = `
 1225 WritableMediaRange
 5357 WritableParts
 354 WritableParts again
-35217 WritableString
-335370 by NewAcceptFormat
-25347 by NewAcceptFormat with the reader's read refusal alone
-335370 by NewAcceptFormat with the reader's refusals
+35381 WritableString
+335493 by NewAcceptFormat
+25470 by NewAcceptFormat with the reader's read refusal alone
+335493 by NewAcceptFormat with the reader's refusals
 310023 by NewAcceptFormat with the reader's write refusal alone
 193995 by NewMediaTypeFormat
 16839 by NewMediaTypeFormat with the reader's read refusal alone
 193995 by NewMediaTypeFormat with the reader's refusals
 177156 by NewMediaTypeFormat with the reader's write refusal alone
-332364 by StandardAccept
+332487 by StandardAccept
 173211 by StandardMediaType
 72341 by the package
 6 held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them
