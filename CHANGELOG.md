@@ -58,13 +58,11 @@ What it must change:
   refused, so a refused read or write that answers the library's error reads a text whose octets
   alone settled the refusal; `Valid`, the quiet reads and the checks read it no further than the
   judgement needs. A composite literal of the error by position no longer compiles.
-- `MarshalText` is `StandardMediaType.Append(nil, m)`, and so it refuses a media type of more than
-  1,024 code points, for `MaxLength`, which 1.0.0 wrote. It refuses the zero `MediaType` with a
-  `*MediaTypeSyntaxError` of `NO_SLASH` at -1, and 1.0.0 with an error of its own. `UnmarshalText`
-  is unchanged.
 
 No answer of a read of a media type changed: every text is read or refused as 1.0.0 read or
-refused it, for the same reason at the same index.
+refused it, for the same reason at the same index. `MarshalText`, `String` and `UnmarshalText`
+answer as at 1.0.0: `MarshalText` is the value's own text, held to no length, and `UnmarshalText`
+reads as `StandardMediaType` does.
 
 What it gains besides, as the Java port's `FieldGrammar` and `AcceptFormat` hold, and as the hub's
 suite states, at ltr8-io/ltr8-http@adb5e5b:

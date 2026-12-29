@@ -206,8 +206,9 @@ func ValidMediaTypeName(text string) bool {
 // the read returns it as it is. A format is made with one, or with nil for the library's own. A
 // method is called only where a read refuses: never by a TryParse or a Valid. Each is handed the
 // very string the read was given, the same string, and the range read; a read of a []byte hands
-// the whole array as a new string, made for the call alone, whose every byte is the array's. Then
-// the format that refused, and why. An error answered must not be nil: a nil one panics.
+// the array up to the range's end as a new string, made for the call alone, whose every byte is
+// the array's. Then the format that refused, and why. An error answered must not be nil: a nil one
+// panics.
 type MediaTypeReadRefusal interface {
 	// Syntax is the error for text[from:to], which is no media type: why, and where, as a byte
 	// index into text, counted from its start and not from from, or -1 where the reason names no
@@ -355,10 +356,10 @@ func refuseRead[T text](f *MediaTypeFormat, text T, from, to int, j judged) erro
 		}
 		return &MediaTypeSyntaxError{Reason: j.reason, Index: shifted(j.index, from)}
 	}
-	whole := stringOf(text)
+	whole := handed(text, to)
 	switch {
 	case isLength(j.constraint):
-		return answered(f.read.Length(whole, from, to, f, j.constraint, codePoints(text[from:to]),
+		return answered(f.read.Length(whole, from, to, f, j.constraint, codePoints(ranged(text, from, to)),
 			f.bound(j.constraint)), "MediaTypeReadRefusal", "Length")
 	case j.constraint != "":
 		return answered(f.read.Constraint(whole, from, to, f, j.constraint, from+j.sh.slash, from+j.sh.subEnd),
@@ -399,7 +400,7 @@ func answered(err error, refusal, method string) error {
 }
 
 func parse[T text](f *MediaTypeFormat, text T, from, to int) (MediaType, error) {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	j := assess(f, part)
 	if !j.ok() {
 		return MediaType{}, refuseRead(f, text, from, to, j)
@@ -408,7 +409,7 @@ func parse[T text](f *MediaTypeFormat, text T, from, to int) (MediaType, error) 
 }
 
 func tryParse[T text](f *MediaTypeFormat, text T, from, to int) (MediaType, bool) {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	j := assess(f, part)
 	if !j.ok() {
 		return MediaType{}, false
@@ -417,7 +418,7 @@ func tryParse[T text](f *MediaTypeFormat, text T, from, to int) (MediaType, bool
 }
 
 func parseString[T text](f *MediaTypeFormat, text T, from, to int) (string, error) {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	if j := assess(f, part); !j.ok() {
 		return "", refuseRead(f, text, from, to, j)
 	}
@@ -425,7 +426,7 @@ func parseString[T text](f *MediaTypeFormat, text T, from, to int) (string, erro
 }
 
 func tryParseString[T text](f *MediaTypeFormat, text T, from, to int) (string, bool) {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	if !assess(f, part).ok() {
 		return "", false
 	}
@@ -447,15 +448,15 @@ func tryParseString[T text](f *MediaTypeFormat, text T, from, to int) (string, b
 func (f *MediaTypeFormat) Parse(text string) (MediaType, error) { return parse(f, text, 0, len(text)) }
 
 // ParseRange reads text[from:to] as [MediaTypeFormat.Parse] reads a text. An index of a refusal
-// counts from the start of text, and not from from. A range out of the text panics, as
-// text[from:to] does.
+// counts from the start of text, and not from from. A range out of order or past len(text) panics,
+// with the library's message.
 func (f *MediaTypeFormat) ParseRange(text string, from, to int) (MediaType, error) {
 	return parse(f, text, from, to)
 }
 
 // ParseBytes reads text[from:to] as [MediaTypeFormat.Parse] reads a text. It judges the octets
 // where they are, and copies them into the media type it answers. An index counts octets from the
-// start of text. A range out of the array panics.
+// start of text. A range out of order or past len(text) panics, though it be within cap(text).
 func (f *MediaTypeFormat) ParseBytes(text []byte, from, to int) (MediaType, error) {
 	return parse(f, text, from, to)
 }
@@ -520,12 +521,12 @@ func (f *MediaTypeFormat) Valid(text string) bool { return assess(f, text).ok() 
 
 // ValidRange reports whether [MediaTypeFormat.ParseRange] reads text[from:to].
 func (f *MediaTypeFormat) ValidRange(text string, from, to int) bool {
-	return assess(f, text[from:to]).ok()
+	return assess(f, ranged(text, from, to)).ok()
 }
 
 // ValidBytes reports whether [MediaTypeFormat.ParseBytes] reads text[from:to].
 func (f *MediaTypeFormat) ValidBytes(text []byte, from, to int) bool {
-	return assess(f, text[from:to]).ok()
+	return assess(f, ranged(text, from, to)).ok()
 }
 
 // A MediaTypeValue makes a caller's own value of a media type that a read admits, from the text and
@@ -538,7 +539,7 @@ func parseValue[T text, V any](f *MediaTypeFormat, text T, from, to int, value M
 	if value == nil {
 		panic("httpfield: the value function is nil")
 	}
-	part := text[from:to]
+	part := ranged(text, from, to)
 	j := assess(f, part)
 	if !j.ok() {
 		var zero V
@@ -668,7 +669,7 @@ func (f *MediaTypeFormat) WritableString(text string) bool { return f.Valid(text
 // subtype at subtypeEnd, as a [MediaTypeValue] is handed them; slash and subtypeEnd are each to
 // where the range holds no "/".
 func partsAt(text string, from, to, slash, subtypeEnd int) bool {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	at := strings.IndexByte(part, '/')
 	if at < 0 {
 		return slash == to && subtypeEnd == to
@@ -690,7 +691,7 @@ func partsAt(text string, from, to, slash, subtypeEnd int) bool {
 // and the write is refused for [MediaTypeReasonNoSlash]. A refused write answers dst unchanged. A
 // range out of the text panics.
 func (f *MediaTypeFormat) AppendParts(dst []byte, text string, from, to, slash, subtypeEnd int) ([]byte, error) {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	f.check()
 	if j := f.assessLength(part); !j.ok() {
 		return dst, f.refuseWrite(part, codePoints(part), j)
@@ -720,7 +721,7 @@ func (f *MediaTypeFormat) assessLength(part string) judged {
 // not where a read finds it, or where a read of the range refuses it. It makes nothing, calls no
 // refusal, and panics only for a range out of the text.
 func (f *MediaTypeFormat) WritableParts(text string, from, to, slash, subtypeEnd int) bool {
-	part := text[from:to]
+	part := ranged(text, from, to)
 	f.check()
 	return f.assessLength(part).ok() && partsAt(text, from, to, slash, subtypeEnd) && assess(f, part).ok()
 }

@@ -62,12 +62,12 @@ func TestJSONOfTheZeroValue(t *testing.T) {
 	// encoding/json words its own part of the message by its version: Go 1.26 names the type, and
 	// Go 1.27 the pointer to it. The rest is compared whole.
 	out, err := json.Marshal(document{})
-	const rest = `: httpfield: not a media type: the text holds no "/"`
+	const rest = ": httpfield: the zero MediaType is no media type"
 	if err == nil || (err.Error() != "json: error calling MarshalText for type httpfield.MediaType"+rest &&
 		err.Error() != "json: error calling MarshalText for type *httpfield.MediaType"+rest) {
 		t.Errorf("%s, %v", out, err)
 	}
-	if _, err := (httpfield.MediaType{}).MarshalText(); err == nil || err.Error() != `httpfield: not a media type: the text holds no "/"` {
+	if _, err := (httpfield.MediaType{}).MarshalText(); err == nil || err.Error() != "httpfield: the zero MediaType is no media type" {
 		t.Errorf("the zero MediaType is written: %v", err)
 	}
 	// With omitzero the zero field is left out, and a pointer that is nil is null.
@@ -158,9 +158,10 @@ func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 		}
 	}
 
-	// A media type of 2,000 octets is read by a format that raises the limit, and refused by
-	// MarshalText as by UnmarshalText: each is StandardMediaType's. A string field holds it, which
-	// the same format writes and reads.
+	// A media type of 2,000 octets is read by a format that raises the limit and written by
+	// json.Marshal, as at 1.0.0: MarshalText is the value's own text, held to no length. It is
+	// refused by UnmarshalText, StandardMediaType's read, and read again from a string field by the
+	// same format.
 	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
@@ -173,20 +174,18 @@ func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := json.Marshal(big); err == nil || !strings.HasSuffix(err.Error(),
-		": httpfield: the text is longer than MaxLength, which is 1024 code points") {
-		t.Errorf("the long media type is written: %v", err)
-	}
-	if _, err := big.MarshalText(); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
-		t.Errorf("%v", err)
-	}
-	written, err := parser.Append(nil, big)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err = json.Marshal(string(written))
+	out, err = json.Marshal(big)
 	if err != nil || string(out) != `"`+wide+`"` {
-		t.Fatalf("%v", err)
+		t.Fatalf("the long media type is not written: %s, %v", out, err)
+	}
+	if text, err := big.MarshalText(); err != nil || string(text) != wide {
+		t.Errorf("MarshalText: %q, %v", text, err)
+	}
+	if written, err := parser.Append(nil, big); err != nil || string(written) != wide {
+		t.Errorf("the format's Append: %q, %v", written, err)
+	}
+	if _, err := httpfield.StandardMediaType.Append(nil, big); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
+		t.Errorf("StandardMediaType's Append: %v", err)
 	}
 	var field httpfield.MediaType
 	err = json.Unmarshal(out, &field)
