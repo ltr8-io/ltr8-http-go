@@ -545,19 +545,14 @@ func httpReadsOf(format string) []Read {
 			{Name: "TryParseMediaRange", Kind: Quiet},
 			{Name: "ValidMediaRange", Kind: Whether},
 		}
-	case "accept":
+	case "accept", "accept-text":
+		// The README's accept-text: a field asked by every read of accept the port has.
 		return []Read{
 			{Name: "Parse", Kind: Raising},
 			{Name: "TryParse", Kind: Quiet},
 			{Name: "Valid", Kind: Whether},
 			{Name: "ParseString", Kind: Raising, Answer: httpThroughString, Expected: httpAsGiven},
 			{Name: "TryParseString", Kind: Quiet, Answer: httpThroughString, Expected: httpAsGiven},
-		}
-	case "accept-text":
-		return []Read{
-			{Name: "Parse", Kind: Raising},
-			{Name: "TryParse", Kind: Quiet},
-			{Name: "Valid", Kind: Whether},
 		}
 	}
 	return nil
@@ -1091,7 +1086,9 @@ func httpFormatAdapter(format string) *FormatAdapter {
 		fa.RefusalTypes = map[Kind]reflect.Type{KindSyntax: reflect.TypeFor[*httpfield.AcceptSyntaxError](),
 			KindConstraint: reflect.TypeFor[*httpfield.AcceptConstraintError]()}
 		fa.Spelling = func(_ *Case, fields any) (string, bool) { return httpCanonical(format, fields), true }
-		if format == "accept" {
+		// The text as given is written by AppendString where a field is read: of accept and
+		// accept-text, and not of media-range, whose text is one range and no field.
+		if format != "media-range" {
 			fa.WriteText = &WriteText{"AppendString", "WritableString"}
 		}
 		if format != "accept-text" {
@@ -1170,11 +1167,14 @@ func httpAcceptMembers() map[string][]string {
 	}
 	for _, m := range []string{"ParseString", "TryParseString"} {
 		for _, form := range []string{"", "Range", "Bytes"} {
-			out[m+form] = []string{"accept"}
+			out[m+form] = []string{"accept", "accept-text"}
 		}
 	}
-	for _, m := range []string{"Append", "Writable", "AppendString", "WritableString"} {
+	for _, m := range []string{"Append", "Writable"} {
 		out[m] = []string{"accept"}
+	}
+	for _, m := range []string{"AppendString", "WritableString"} {
+		out[m] = []string{"accept", "accept-text"}
 	}
 	return out
 }
@@ -1198,8 +1198,8 @@ const httpAsked = `
 354 AppendParts(into a full slice) again
 5357 AppendParts(into room)
 354 AppendParts(into room) again
-35217 AppendString(into a full slice)
-35217 AppendString(into room)
+35381 AppendString(into a full slice)
+35381 AppendString(into room)
 365 AppendTokenOrQuotedString
 378 IsOWSChar
 378 IsTchar
@@ -1274,15 +1274,15 @@ const httpAsked = `
 36565 ParseRange(among characters past U+FFFF)
 36565 ParseRange(among no UTF-8)
 36565 ParseRange(among what it reads)
-36401 ParseString(a string)
-36401 ParseStringBytes(among octets of no UTF-8)
-36401 ParseStringBytes(among what it reads)
-36401 ParseStringBytes(cut at its end)
-36401 ParseStringBytes(whole)
-36401 ParseStringBytes(with room past it)
-36401 ParseStringRange(among characters past U+FFFF)
-36401 ParseStringRange(among no UTF-8)
-36401 ParseStringRange(among what it reads)
+36565 ParseString(a string)
+36565 ParseStringBytes(among octets of no UTF-8)
+36565 ParseStringBytes(among what it reads)
+36565 ParseStringBytes(cut at its end)
+36565 ParseStringBytes(whole)
+36565 ParseStringBytes(with room past it)
+36565 ParseStringRange(among characters past U+FFFF)
+36565 ParseStringRange(among no UTF-8)
+36565 ParseStringRange(among what it reads)
 518 TokenEnd
 518 TokenStart
 36565 TryParse(a string)
@@ -1330,15 +1330,15 @@ const httpAsked = `
 36565 TryParseRange(among characters past U+FFFF)
 36565 TryParseRange(among no UTF-8)
 36565 TryParseRange(among what it reads)
-36401 TryParseString(a string)
-36401 TryParseStringBytes(among octets of no UTF-8)
-36401 TryParseStringBytes(among what it reads)
-36401 TryParseStringBytes(cut at its end)
-36401 TryParseStringBytes(whole)
-36401 TryParseStringBytes(with room past it)
-36401 TryParseStringRange(among characters past U+FFFF)
-36401 TryParseStringRange(among no UTF-8)
-36401 TryParseStringRange(among what it reads)
+36565 TryParseString(a string)
+36565 TryParseStringBytes(among octets of no UTF-8)
+36565 TryParseStringBytes(among what it reads)
+36565 TryParseStringBytes(cut at its end)
+36565 TryParseStringBytes(whole)
+36565 TryParseStringBytes(with room past it)
+36565 TryParseStringRange(among characters past U+FFFF)
+36565 TryParseStringRange(among no UTF-8)
+36565 TryParseStringRange(among what it reads)
 36565 Valid(a string)
 36565 ValidBytes(among octets of no UTF-8)
 36565 ValidBytes(among what it reads)
@@ -1399,16 +1399,16 @@ const httpAsked = `
 1225 WritableMediaRange
 5357 WritableParts
 354 WritableParts again
-35217 WritableString
-335370 by NewAcceptFormat
-25347 by NewAcceptFormat with the reader's read refusal alone
-335370 by NewAcceptFormat with the reader's refusals
-310023 by NewAcceptFormat with the reader's write refusal alone
+35381 WritableString
+336231 by NewAcceptFormat
+25470 by NewAcceptFormat with the reader's read refusal alone
+336231 by NewAcceptFormat with the reader's refusals
+310761 by NewAcceptFormat with the reader's write refusal alone
 193995 by NewMediaTypeFormat
 16839 by NewMediaTypeFormat with the reader's read refusal alone
 193995 by NewMediaTypeFormat with the reader's refusals
 177156 by NewMediaTypeFormat with the reader's write refusal alone
-332364 by StandardAccept
+333225 by StandardAccept
 173211 by StandardMediaType
 72341 by the package
 6 held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them
