@@ -235,3 +235,43 @@ func BenchmarkRefusal(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkTheCountOfARefusedText times the library's error of a text that its octets alone refuse,
+// a MiB of them, which the error then counts whole: of ASCII, of characters of two, three and four
+// octets, and of octets that are no UTF-8, each one code point. Valid of the same reads none of it.
+func BenchmarkTheCountOfARefusedText(b *testing.B) {
+	const size = 1 << 20
+	for _, tc := range []struct {
+		name  string
+		text  string
+		count int64
+	}{
+		{"ASCII", strings.Repeat("a", size), size},
+		{"2-octet characters", strings.Repeat("\u00e9", size/2), size / 2},
+		{"3-octet characters", strings.Repeat("\u20ac", size/4) + strings.Repeat("a", size/4), size / 2},
+		{"4-octet characters", strings.Repeat("\U0001f600", size/4), size / 4},
+		{"ill-formed octets", strings.Repeat("\xff", size), size},
+	} {
+		if len(tc.text) != size {
+			b.Fatalf("%s: %d octets", tc.name, len(tc.text))
+		}
+		_, err := httpfield.StandardMediaType.Parse(tc.text)
+		refusal, ok := err.(*httpfield.MediaTypeConstraintError)
+		if !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength || refusal.Count != tc.count {
+			b.Fatalf("%s: %#v, want a count of %d", tc.name, err, tc.count)
+		}
+		b.Run("Parse/"+tc.name, func(b *testing.B) {
+			b.SetBytes(size)
+			b.ReportAllocs()
+			for b.Loop() {
+				sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(tc.text)
+			}
+		})
+		b.Run("Valid/"+tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				sinkValid = httpfield.StandardMediaType.Valid(tc.text)
+			}
+		})
+	}
+}

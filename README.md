@@ -450,6 +450,9 @@ RFC 9110 section 5's grammar is a set of functions over a text, a range of one o
 | `AppendTokenOrQuotedString(dst, value)` | the value written as a `token` where it is one, and otherwise quoted |
 | `ParseFieldValue` and its `Range`, `Bytes`, `TryParse` and `Valid` | the text, where it is a `field-value` |
 
+`IsOWSChar`, `OWSEnd` and `OWSStart` await the owner's ruling, as the hub's `docs/surface.md` says
+of them: their answers are RFC 9110's, and they may change or go in a later minor version.
+
 A refusal is a `*FieldSyntaxError`, with a `FieldReason` and an index in bytes, and holds nothing
 of the text. Nothing beyond ASCII is read, `obs-text` among it, as in a media type. A token and a
 quoted string are not RFC 9651's Token and String. The list is split and not judged: a comma in a
@@ -474,7 +477,9 @@ An `AcceptFormat` reads an `Accept` field to an `Accept`, its media ranges in th
 and one element to a `MediaRange`. `StandardAccept` is the format of no option, and
 `NewAcceptFormat` makes one of `AcceptOptions`: `MinLength` and `MaxLength`, 1,024 code points by
 default and 8,192 at most, and a `ReadRefusal` and a `WriteRefusal`, as a media type's are. The
-text is the field's combined value: a caller with several lines joins them with `", "`.
+text is the field's combined value: a caller with several lines joins them with `", "`. That the
+list rule is a public question is the owner's ruling; its names and shape, and the other choices
+`Accept` rests on, await one, as the hub's `docs/surface.md` says, and may change.
 
 ```go
 accept, err := httpfield.StandardAccept.Parse("Text/HTML, text/*;q=0.50, */*;q=0.1")
@@ -626,9 +631,17 @@ costs more than the refusal of one of the same octets in ASCII. The dearest refu
 of the most code points that the maximum admits, in characters of four octets, which the count reads
 whole and the scan then refuses for its form: 58 us at the upper bound, against 16.5 us for a text
 of ASCII refused at its last octet. A text of more than four times the maximum is refused by its
-octets alone, but the library's error then counts it, so the refusal costs as the text grows: 0.2 ms
-for a MiB of ASCII, against 9 ns for `Valid` of it. A caller that reads text of no bound asks
-`Valid` or a `TryParse` first.
+octets alone, but the library's error then counts it, so the refusal costs as the text grows, by
+the width of its characters, and most where its octets are no UTF-8, each of which is a code point
+of its own. `Valid` of each of these reads none of it, in 6 to 8 ns. A caller that reads text of no
+bound asks `Valid` or a `TryParse` first. The library's error of a MiB, by
+`BenchmarkTheCountOfARefusedText`, the median of five:
+
+| A MiB of | Code points | `Parse`, refused | A MiB counted at |
+|---|---|---|---|
+| ASCII | 1,048,576 | 0.24 ms | 4.5 GB/s |
+| characters of 2, 3 or 4 octets | 262,144 to 524,288 | 0.63 to 0.78 ms | 1.3 to 1.7 GB/s |
+| octets that are no UTF-8, each `0xFF` | 1,048,576 | 3.2 ms | 0.33 GB/s |
 
 A name that repeats an earlier one is found in one step a name, by a table that stands on the
 stack, and not by comparing each name with every other. The table is of 128, 1,024 or 8,192 slots,
@@ -655,9 +668,10 @@ This port is written from the hub's documents, its
 [`docs/surface.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/surface.md) and
 [`docs/differences.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/differences.md), from
 its conformance suite, [`conformance/cases/`](https://github.com/ltr8-io/ltr8-http/tree/main/conformance/cases)
-and the contract in its README, and from the RFC Editor's text of RFC 9110 sections 5.6.2 to 5.6.6
-and 8.3, RFC 6838 sections 4.2 and 4.3, and RFC 6839. No other port is its reference. Like every
-port of the project, it knows nothing of TSON and is useful without it.
+and the contract in its README, and from the RFC Editor's text of RFC 9110 sections 5.1, 5.5, 5.6,
+8.3, 12.4.2 and 12.5.1 with its verified erratum 7138, RFC 6838 sections 4.2 and 4.3, and RFC 6839.
+No other port is its reference. Like every port of the project, it knows nothing of TSON and is
+useful without it.
 
 ## Requirements
 

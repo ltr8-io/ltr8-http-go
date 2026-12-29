@@ -2,6 +2,7 @@ package httpfield_test
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	httpfield "ltr8.io/http"
@@ -20,6 +21,17 @@ func (*typedNilRefusal) Length(*httpfield.MediaTypeFormat, httpfield.MediaTypeCo
 }
 
 func (*typedNilRefusal) Constraint(string, *httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int, int) error {
+	return errOwn
+}
+
+// typedNilAccept is typedNilRefusal's kind of refusal, of Accept.
+type typedNilAccept struct{}
+
+func (*typedNilAccept) Syntax(string, *httpfield.AcceptFormat, httpfield.AcceptReason, int) error {
+	return errOwn
+}
+
+func (*typedNilAccept) Length(*httpfield.AcceptFormat, httpfield.AcceptConstraint, int64, int64) error {
 	return errOwn
 }
 
@@ -83,6 +95,35 @@ func TestWhatACallerHandsIsNotTrusted(t *testing.T) {
 			t.Errorf("%s: the typed nil refusal is not called: %v", name, err)
 		}
 	}
+	// Of Accept: the zero MediaRange is no range, the zero Accept is the field of none, and a text
+	// that is no UTF-8 is refused where its first octet beyond ASCII stands.
+	if out, err := httpfield.StandardAccept.AppendMediaRange([]byte("x"), httpfield.MediaRange{}); string(out) != "x" ||
+		!isAccept(err, httpfield.AcceptReasonNoSlash, 0) || httpfield.StandardAccept.WritableMediaRange(httpfield.MediaRange{}) {
+		t.Errorf("the zero MediaRange is written %q, %v", out, err)
+	}
+	if out, err := httpfield.StandardAccept.Append([]byte("x"), httpfield.Accept{}); err != nil || string(out) != "x" {
+		t.Errorf("the zero Accept is written %q, %v", out, err)
+	}
+	least, err := httpfield.NewAcceptFormat(httpfield.AcceptOptions{MinLength: new(int64(1)), WriteRefusal: (*typedNilAccept)(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := least.Append(nil, httpfield.Accept{}); err != errOwn {
+		t.Errorf("the typed nil refusal of Accept is not called: %v", err)
+	}
+	for text, index := range map[string]int{"a/b, \xff/b": 5, "a/b;c=\"\xc0\"": 7, "\xed\xa0\x80": 0, "a/b,c/\x80": 6} {
+		if out, err := httpfield.StandardAccept.AppendString([]byte("x"), text); string(out) != "x" || err == nil {
+			t.Errorf("AppendString(%q): %q, %v", text, out, err)
+		} else if e, ok := errors.AsType[*httpfield.AcceptSyntaxError](err); !ok || e.Index != index {
+			t.Errorf("AppendString(%q): %v, want an index of %d", text, err, index)
+		}
+	}
+	for value, index := range map[string]int{"\xff": 0, "a\xc0\x80": 1, "a b\x7f": 3, "\U0001F600": 0} {
+		if out, err := httpfield.AppendTokenOrQuotedString([]byte("x"), value); string(out) != "x" ||
+			!isField(err, httpfield.FieldReasonQuotedCharacter, index) {
+			t.Errorf("AppendTokenOrQuotedString(%q): %q, %v", value, out, err)
+		}
+	}
 }
 
 // Nothing of the caller's is kept or changed. A read of octets keeps no reference into them: the
@@ -143,6 +184,43 @@ func TestNothingOfTheCallersIsKeptOrChanged(t *testing.T) {
 			t.Errorf("%s: %q, %v", name, out, err)
 		}
 	}
+	// Of Accept and the field grammar, alike.
+	field := []byte(`A/B;c="d\"e";Q=0.5, */*`)
+	accept, err := httpfield.StandardAccept.ParseBytes(field, 0, len(field))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quotedOctets := []byte(`"a\"b"`)
+	unquoted, err := httpfield.ParseQuotedStringBytes(quotedOctets, 0, len(quotedOctets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	valueOctets := []byte("a, b")
+	value, err := httpfield.ParseFieldValueBytes(valueOctets, 0, len(valueOctets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range [][]byte{field, quotedOctets, valueOctets} {
+		copy(b, bytes.Repeat([]byte("x"), len(b)))
+	}
+	if accept.String() != `a/b;c="d\"e";q=0.5, */*` || unquoted != `a"b` || value != "a, b" {
+		t.Errorf("the values changed with the octets: %q %q %q", accept, unquoted, value)
+	}
+	for name, write := range map[string]func([]byte) ([]byte, error){
+		"Accept Append": func(d []byte) ([]byte, error) {
+			return httpfield.StandardAccept.AppendMediaRange(d, httpfield.MediaRange{})
+		},
+		"Accept AppendString":       func(d []byte) ([]byte, error) { return httpfield.StandardAccept.AppendString(d, "a/b ") },
+		"AppendTokenOrQuotedString": func(d []byte) ([]byte, error) { return httpfield.AppendTokenOrQuotedString(d, "a\x00") },
+	} {
+		fresh := []byte("head:XXXXXXXXXXXXXXX")
+		dst := fresh[:5:20]
+		out, err := write(dst)
+		if err == nil || &out[0] != &dst[0] || len(out) != 5 || cap(out) != 20 ||
+			string(fresh) != "head:XXXXXXXXXXXXXXX" {
+			t.Errorf("%s: %q, %v", name, out, err)
+		}
+	}
 }
 
 // An index is compared exactly, in bytes from the start of the text given, where a character
@@ -171,4 +249,60 @@ func TestAnIndexIsExactAfterACharacterBeyondTheBMP(t *testing.T) {
 			t.Errorf("%s: %v, want SUBTYPE_CHARACTER at 12", name, err)
 		}
 	}
+	// Of the field grammar a run's index and a list's bounds may follow a character beyond U+FFFF,
+	// and of Accept a range read may: each counts bytes from the text's start.
+	for name, got := range map[string][2]int{
+		"TokenStart":       {httpfield.TokenStart("\U0001D400ab", 0, 6), 4},
+		"OWSStart":         {httpfield.OWSStart("\U0001F600\xff \t", 0, 7), 5},
+		"TokenEnd":         {httpfield.TokenEnd("\U0001F600ab\xff", 4, 7), 6},
+		"ListElementStart": {httpfield.ListElementStart("\U0001F600,\xff, a", 6, 9), 8},
+		"ListElementEnd":   {httpfield.ListElementEnd("\U0001F600,\xff, a", 0, 9), 4},
+	} {
+		if got[0] != got[1] {
+			t.Errorf("%s answers %d, want %d", name, got[0], got[1])
+		}
+	}
+	field := "\U0001F600\xff,a/b;q=2"
+	for name, err := range map[string]error{
+		"ParseRange":           errOf(httpfield.StandardAccept.ParseRange(field, 6, len(field))),
+		"ParseBytes":           errOf(httpfield.StandardAccept.ParseBytes([]byte(field), 6, len(field))),
+		"ParseMediaRangeRange": errOf(httpfield.StandardAccept.ParseMediaRangeRange(field, 6, len(field))),
+	} {
+		if e, ok := errors.AsType[*httpfield.AcceptSyntaxError](err); !ok || e.Reason != httpfield.AcceptReasonWeight || e.Index != 12 {
+			t.Errorf("%s: %v, want WEIGHT at 12", name, err)
+		}
+	}
+	quoted := "\U0001F600\xff\"a\x01\""
+	if _, err := httpfield.ParseQuotedStringRange(quoted, 5, len(quoted)); !isField(err, httpfield.FieldReasonQuotedCharacter, 7) {
+		t.Errorf("ParseQuotedStringRange: %v", err)
+	}
+	// A count is of code points, a character beyond U+FFFF one and each ill-formed subpart one.
+	three, err := httpfield.NewAcceptFormat(httpfield.AcceptOptions{MaxLength: new(int64(3))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, count := range map[string]int64{"a/\U0001F600\xff": 4, "a/\xc0\x80": 4, "a/\xed\xa0\x80": 5, "a/\xf0\x9f\x98b": 4} {
+		_, err := three.Parse(text)
+		if e, ok := errors.AsType[*httpfield.AcceptConstraintError](err); !ok || e.Count != count || e.Bound != 3 {
+			t.Errorf("Accept of %q: %#v, want a count of %d", text, err, count)
+		}
+		f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(3))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.Parse(text)
+		if e, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); !ok || e.Count != count || e.Bound != 3 {
+			t.Errorf("a media type of %q: %#v, want a count of %d", text, err, count)
+		}
+	}
+}
+
+func isField(err error, reason httpfield.FieldReason, index int) bool {
+	e, ok := errors.AsType[*httpfield.FieldSyntaxError](err)
+	return ok && e.Reason == reason && e.Index == index
+}
+
+func isAccept(err error, reason httpfield.AcceptReason, index int) bool {
+	e, ok := errors.AsType[*httpfield.AcceptSyntaxError](err)
+	return ok && e.Reason == reason && e.Index == index
 }

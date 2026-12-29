@@ -152,6 +152,22 @@ func TestParameterByName(t *testing.T) {
 			t.Errorf("Parameter(%q) is %q", name, got)
 		}
 	}
+	// A media range finds a parameter alike, and its weight is none of them in either case.
+	r, err := httpfield.StandardAccept.ParseMediaRange("a/*;charset=UTF-8;Boundary=\"x y\";Q=0.5;k=v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"charset": "utf-8", "CHARSET": "utf-8", "CharSet": "utf-8", "boundary": "x y",
+		"BOUNDARY": "x y", "k": "v", "K": "v"} {
+		if got, ok := r.Parameter(name); !ok || got != want {
+			t.Errorf("the range's Parameter(%q) is %q, %v, want %q", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"q", "Q", "\u212a", "charse", ""} {
+		if got, ok := r.Parameter(name); ok {
+			t.Errorf("the range's Parameter(%q) is %q", name, got)
+		}
+	}
 }
 
 func TestSuffix(t *testing.T) {

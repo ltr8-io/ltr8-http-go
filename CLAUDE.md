@@ -190,7 +190,8 @@ Each is easy to break silently; the test that holds it is named.
   (`TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII`). What a refusal for length costs
   is by the width of the characters, and the dearest refusal of a text within four times the
   maximum is one of the maximum's code points in four-octet characters, 58 us at 8,192 (README,
-  Cost; `BenchmarkRefusal`).
+  Cost; `BenchmarkRefusal`). The error's count of a text its octets refuse is measured by the
+  width of the characters and for octets that are no UTF-8 (`BenchmarkTheCountOfARefusedText`).
 - **The library's own length refusal counts the text whole**, once it is refused: the
   `*MediaTypeConstraintError` and the `*AcceptConstraintError` of a length hold the text's code
   points as `Count` beside `Bound`, of a read the text or the range read and of a write the text it
@@ -252,6 +253,11 @@ Each is easy to break silently; the test that holds it is named.
   range's text and an index from its start (`TestAWriteByPartsRefusesAsTheReadOfItsRange`); a
   value function is called once and never for a refusal
   (`TestTheValueFunction`). A format is shared by goroutines (`TestAFormatIsSharedByGoroutines`).
+  A text read in a spelling that breaks a length of the format's own is refused by the write, for
+  that length, with the code points written as its count: the suite's thirteen spellings out of
+  bounds (`TestASpellingOutOfBoundsIsRefusedByTheWrite`). A value refused for a constraint on it
+  is refused alike by the write again, with no count, and a length refusal of a read or a write
+  holds the text's code points (`TestAWriteUnderOptions`).
 - **One read and one write of each shape for each type**, found by signature (`tie/tie_test.go`,
   `TestNoTwoReadsShareAShape`).
 - **A name that repeats is found in one step a name**, by a table on the stack that is sized for the
@@ -312,18 +318,21 @@ Each is easy to break silently; the test that holds it is named.
 - **A name is judged by characters as the contract counts them**: 126 letters and an `é` is refused
   for the `é`, in text and in octets, and each ill-formed subpart, an octet 80 to BF among them,
   counts one (`TestANameOf126LettersAndACharacterBeyondASCII`).
-- **`Parameter` finds a name without ASCII case and by no other folding** (the Kelvin sign is no
-  `k`), and **`Suffix` is the text after the last `+`**, empty where the subtype ends in one
+- **`Parameter` finds a name without ASCII case and by no other folding**, of a media type and of
+  a media range, whose weight is none of its parameters (the Kelvin sign is no `k`), and
+  **`Suffix` is the text after the last `+`**, empty where the subtype ends in one
   (`TestParameterByName`, `TestSuffix`).
 - **A read of part of a larger text** answers as the part alone does, with its length; a read of a
   slice counts an index from the slice's start, and a read of a range from the text's
   (`TestARangeOfALargerText`, `TestHub`). An index is exact in bytes after a character beyond U+FFFF
-  and after octets that are no UTF-8 (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
+  and after octets that are no UTF-8, of a media type, of Accept and of the field grammar, and a
+  count of code points with them (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
 - **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
-  `MediaType`, texts that are no UTF-8 and a typed nil as a refusal are refused or written as the
-  README says, and none panics (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no
-  reference into them, a write changes nothing of `dst` below its length, and a refused write
-  answers `dst` itself (`TestNothingOfTheCallersIsKeptOrChanged`).
+  `MediaType`, `MediaRange` and `Accept`, texts and values that are no UTF-8 and a typed nil as a
+  refusal are refused or written as the README says, and none panics
+  (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no reference into them, a write
+  changes nothing of `dst` below its length, and a refused write answers `dst` itself
+  (`TestNothingOfTheCallersIsKeptOrChanged`).
 - **A range is checked against the text's length, in one place, `ranged`**, before any octet is
   read: a `[]byte` slice expression checks its end against the capacity, so a range past
   `len(text)` and within `cap(text)` would read octets the caller never passed. Every read of a
