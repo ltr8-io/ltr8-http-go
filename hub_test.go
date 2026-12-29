@@ -712,7 +712,7 @@ func judgeAccepted(c suiteCase, got httpfield.MediaType, format *httpfield.Media
 		return fmt.Errorf("Suffix answers %q, %v, want %v", suffix, ok, want.Suffix)
 	}
 	// The value is written by a format of the greatest bounds, by the format of the case, and by
-	// its own writers, String and MarshalText, which are StandardMediaType's.
+	// its own writers, String and MarshalText, which are held to no length.
 	greatest, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		return err
@@ -723,7 +723,7 @@ func judgeAccepted(c suiteCase, got httpfield.MediaType, format *httpfield.Media
 	if got.String() != *c.written {
 		return fmt.Errorf("String writes %q, want %q", got.String(), *c.written)
 	}
-	if out, err := got.MarshalText(); (err == nil) != (len(*c.written) <= 1024) || err == nil && string(out) != *c.written {
+	if out, err := got.MarshalText(); err != nil || string(out) != *c.written {
 		return fmt.Errorf("MarshalText writes %q, %v", out, err)
 	}
 	// The format of the case writes what it read, but where the canonical text is shorter than its

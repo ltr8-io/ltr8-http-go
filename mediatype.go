@@ -1,6 +1,7 @@
 package httpfield
 
 import (
+	"errors"
 	"iter"
 	"slices"
 	"strings"
@@ -86,19 +87,29 @@ func (m MediaType) Equal(other MediaType) bool { return m.text == other.text }
 // by a backslash. There is no whitespace. It is the value's own text, and writes nothing.
 func (m MediaType) String() string { return m.text }
 
-// MarshalText is the write of [StandardMediaType], Append(nil, m): the canonical text, so that
-// encoding/json writes a MediaType as a string. It refuses what that format refuses to write: a
-// canonical text of more than 1,024 code points, which a format with a raised MaxLength reads, and
-// the zero MediaType, which is no media type and whose text, the empty one, is refused for
-// [MediaTypeReasonNoSlash]. A JSON field that may hold none is `omitzero`, and one that may hold a
-// longer one is a string, which that format reads and writes.
-func (m MediaType) MarshalText() ([]byte, error) { return StandardMediaType.Append(nil, m) }
+// MarshalText gives the canonical text, as [MediaType.String] does, so that encoding/json writes
+// a MediaType as a string. It is the value's own text: it takes no format, is held to no length,
+// and so writes a media type that a format with a raised MaxLength read, as 1.0.0 wrote it. It
+// refuses the zero MediaType, which is no media type, as 1.0.0 did, and a JSON field that may hold
+// none is `omitzero`. A media type is written under a format's options by that format's
+// [MediaTypeFormat.Append].
+func (m MediaType) MarshalText() ([]byte, error) {
+	if m.text == "" {
+		return nil, errors.New("httpfield: the zero MediaType is no media type")
+	}
+	return []byte(m.text), nil
+}
 
 // UnmarshalText is the read of [StandardMediaType], ParseBytes(text, 0, len(text)): it reads text
 // as that format does, to the default length of 1,024 code points. A refusal is a
 // [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. The length is
 // judged before any octet is copied, and read no further than the count needs. m keeps nothing of
 // text.
+//
+// A media type of more than 1,024 code points, which a format with a raised MaxLength reads, is
+// written by [MediaType.MarshalText] and refused by UnmarshalText, as at 1.0.0: a length past the
+// default is a developer's explicit choice, and decoding a stranger's text makes none. A field that
+// may hold one is a string, which that format reads.
 //
 // encoding/json turns a lone surrogate, and an octet that is no UTF-8, into U+FFFD before it calls
 // UnmarshalText, and no media type holds that character, so the read refuses it.

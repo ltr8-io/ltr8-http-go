@@ -225,10 +225,11 @@ Each is easy to break silently; the test that holds it is named.
   `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
   the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not compile
   (`TestEqualsDoesNotCompile`).
-- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**, `StandardMediaType`'s write
-  and read: the canonical text; the refusal of `NO_SLASH` for the zero value; the default length,
-  1,024, judged before the octets are copied, so that a media type of a raised limit is refused
-  both ways, and its field is a string; the
+- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**, as at 1.0.0: `MarshalText`
+  the value's own text, the canonical text held to no length, and the zero value refused with
+  1.0.0's error; `UnmarshalText` `StandardMediaType`'s read, to the default length, 1,024, judged
+  before the octets are copied, so that a media type of a raised limit is written and refused when
+  read, and its field is a string; the
   receiver left as it was by a refusal; nothing kept of the octets; and U+FFFD, which
   `encoding/json` makes of a lone surrogate or an octet that is no UTF-8, refused
   (`TestJSONOfAField`, `TestJSONOfAMapValue`, `TestJSONOfTheZeroValue`, `TestJSONNull`,
@@ -270,6 +271,12 @@ Each is easy to break silently; the test that holds it is named.
 - **A read of part of a larger text** answers as the part alone does, with its length; a read of a
   slice counts an index from the slice's start, and a read of a range from the text's
   (`TestARangeOfALargerText`, `TestHub`).
+- **A range is checked against the text's length, in one place, `ranged`**, before any octet is
+  read: a `[]byte` slice expression checks its end against the capacity, so a range past
+  `len(text)` and within `cap(text)` would read octets the caller never passed. Every read of a
+  range, of a `string` and of a `[]byte`, panics there with the library's message, and so does a
+  range out of order or below 0 (`TestARangePastTheLengthPanics`, of a text whose spare capacity
+  holds a media type).
 - **What the README says of `mime.ParseMediaType` is run**, each claim by a test, and the counts
   over the suite are asserted (`TestWhatMimeTakesThatWeRefuse`, `TestWhatMimeRefusesThatWeTake`,
   `TestWhatMimeReadsOtherwise`, `TestHowMimeAnswersTheSuite`).

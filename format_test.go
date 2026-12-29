@@ -66,9 +66,9 @@ func recording(t *testing.T, o httpfield.MediaTypeOptions) (*httpfield.MediaType
 func one(string, int, int, int, int) int { return 1 }
 
 // A caller's refusal is handed what the shape says, and its error is what the read or the write
-// returns, unwrapped: a read's the text given and its range, an index and the parts from the
-// text's start, and the length's count and bound; a write's the text it would write, never the
-// value, and no text for a length.
+// returns, unwrapped: a read's the text given and its range, of octets the array to the range's
+// end, an index and the parts from the text's start, and the length's count and bound; a write's
+// the text it would write, never the value, and no text for a length.
 func TestACallersRefusalIsHandedWhatItSays(t *testing.T) {
 	f, h := recording(t, httpfield.MediaTypeOptions{MinLength: new(int64(4)), MaxLength: new(int64(20)),
 		Types: []string{"text"}})
@@ -88,13 +88,13 @@ func TestACallersRefusalIsHandedWhatItSays(t *testing.T) {
 		{"ParseRange, no slash", func() error { _, err := f.ParseRange("x:texthtml", 2, 10); return err },
 			`read Syntax "x:texthtml" 2 10 20 NO_SLASH -1`},
 		{"ParseBytes", func() error { _, err := f.ParseBytes([]byte("xx text/html;a yy"), 3, 14); return err },
-			`read Syntax "xx text/html;a yy" 3 14 20 PARAMETER_NAME 14`},
+			`read Syntax "xx text/html;a" 3 14 20 PARAMETER_NAME 14`},
 		{"ParseString, a length", func() error { _, err := f.ParseString("a/\u00e9\u00e9" + strings.Repeat("b", 17)); return err },
 			"read Length \"a/\u00e9\u00e9bbbbbbbbbbbbbbbbb\" 0 23 20 MaxLength 21 20"},
 		{"ParseStringRange, a length", func() error { _, err := f.ParseStringRange("ab/cd", 1, 4); return err },
 			`read Length "ab/cd" 1 4 20 MinLength 3 4`},
 		{"ParseBytes, a constraint", func() error { _, err := f.ParseBytes([]byte("::image/png::"), 2, 11); return err },
-			`read Constraint "::image/png::" 2 11 20 Types 7 11`},
+			`read Constraint "::image/png" 2 11 20 Types 7 11`},
 		{"ParseMediaTypeValueRange", func() error {
 			_, err := httpfield.ParseMediaTypeValueRange(f, "-image/x;a=b-", 1, 12, one)
 			return err

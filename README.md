@@ -101,9 +101,10 @@ so `encoding/json` writes one as a string and reads one from a string, as a fiel
 slice and a value of a map. It is no key of a map, since it is not comparable: the `String` of one
 is.
 
-- `MarshalText` is `StandardMediaType.Append(nil, m)`: the canonical text, held to the default
-  length of 1,024 code points. It refuses the zero `MediaType`, which is no media type, for
-  `NO_SLASH`, and so a field that may hold none is `omitzero`, or a pointer.
+- `MarshalText` gives the canonical text, as `String` does: the value's own text, which takes no
+  format and is held to no length, as at 1.0.0. It refuses the zero `MediaType`, which is no media
+  type, with the error of 1.0.0, and so a field that may hold none is `omitzero`, or a pointer. A
+  media type is written under a format's options by that format's `Append`.
 - `UnmarshalText` is `StandardMediaType.ParseBytes(text, 0, len(text))`: it reads exactly as
   `StandardMediaType.Parse` does, to the default length of 1,024 code points. It judges the length
   before it copies any octet. A refusal is the same `*MediaTypeSyntaxError` or
@@ -111,10 +112,10 @@ is.
   `encoding/json` leaves the field as it was without calling it. It keeps nothing of the octets it
   is given.
 - **A media type of more than 1,024 code points, which a format with a raised `MaxLength` can
-  read, is refused by `MarshalText` and by `UnmarshalText`**, each for `MaxLength`. A length past
-  the default is a developer's explicit choice, and a value written as text or decoded from a
-  stranger's makes none. A field that may hold one is a `string`, which that format reads and
-  writes. The same goes for a field that takes text from a stranger under a lower limit.
+  read, is written by `MarshalText` and refused by `UnmarshalText`**, as at 1.0.0. A length past
+  the default is a developer's explicit choice, and decoding a stranger's text makes none. A field
+  that may hold one is a `string`, which that format reads. The same goes for a field that takes
+  text from a stranger under a lower limit.
 - `encoding/json` turns a lone surrogate, and an octet that is no UTF-8, into U+FFFD before it
   gives the text to `UnmarshalText`, and no media type holds that character, so the read refuses
   it: `"text/\ud800"` is refused as `SUBTYPE_CHARACTER` at 5.
@@ -318,7 +319,7 @@ nothing, and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 
 `restricted-name` and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice
 admits what it admits once. `AllowParameters` is the one option that is true where it is unset: it
 is the released name, which the family's rule for a boolean option breaks, and the hub decides its
-renaming.
+renaming, in ltr8-io/ltr8-http#56.
 
 **The error is not to be ignored**: the `*MediaTypeFormat` beside it is nil. A format keeps its own
 copy of the lists, and changing a list afterwards changes nothing. Its accessors, `MinLength()`,
@@ -391,13 +392,13 @@ was read or written, then the format that refused, then why:
 | `WriteRefusal.Length(f, constraint, count, bound)` | every write whose text is outside the lengths | no text: the count of the text it would write, and the bound |
 | `WriteRefusal.Constraint(text, f, constraint, slash, subtypeEnd)` | every write of a media type that an option refuses | the text it would write, and where its parts stand in it |
 
-A read of octets hands its refusal the whole array as a new string, made for the call alone, whose
-every byte is the array's, so that an index into it is one into the array. A method is called only
-where a read or a write refuses: never by a quiet read, a check, or a read or a write that
-succeeds. Each answers an error and never a value; a nil error panics. The library's own errors are
-what a format of a nil refusal returns, and a caller that answers some kinds itself makes the
-library's for the rest, `&httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}`, since
-their fields are exported.
+A read of octets hands its refusal the array up to the range's end as a new string, made for the
+call alone, whose every byte is the array's, so that an index into it is one into the array, and a
+short range of a large array copies little. A method is called only where a read or a write refuses:
+never by a quiet read, a check, or a read or a write that succeeds. Each answers an error and never
+a value; a nil error panics. The library's own errors are what a format of a nil refusal returns,
+and a caller that answers some kinds itself makes the library's for the rest,
+`&httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}`, since their fields are exported.
 
 ```go
 format, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
@@ -436,8 +437,6 @@ over when the binding is made, and `AppendParts`. The test `tie/tie_test.go` bin
 | `parser.Violation(mediaType)` | `f.Writable(mediaType)`, or the `*MediaTypeConstraintError` of `f.Append(nil, mediaType)` |
 | the zero `MediaTypeParser`, the parser beside an error | `StandardMediaType`; the format beside an error is nil |
 | `MediaTypeConstraintError.Bound`, an `int` | an `int64` |
-| `MarshalText` of a media type of more than 1,024 code points | refused, for `MaxLength` |
-| `MarshalText` of the zero `MediaType`, an error of its own | a `*MediaTypeSyntaxError`, `NO_SLASH` at -1 |
 
 ### What `mime` reads
 
@@ -514,6 +513,13 @@ hashed and found in the table. A text one octet past the maximum is counted, whi
 the parameters, so a text of parameters out of order costs more than the same in order: 8,192 octets
 are 7.4 times 1,024 in order, and 8.7 times in random order, not eight times, since a sort of 1,364
 names takes more than 6.7 times the time of a sort of 204.
+
+What a call allocates is what it answers. A read makes the canonical text once, the parameters
+once, and a string for each value that holds a quote or a backslash. A read of octets with
+parameters copies the range once more, and `ParseMediaTypeValueBytes` hands its function one copy
+of the range. A refusal allocates its error alone, and a caller's refusal that answers a held error
+allocates nothing, but the string of the array to the range's end that a read of octets hands it.
+A quiet read, a check and a write into a buffer that holds it allocate nothing.
 
 A text refused for its length is counted and not scanned. It is not read at all where its octets
 settle the answer: a text of more than four times the maximum in octets, since a code point is at

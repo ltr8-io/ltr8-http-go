@@ -52,13 +52,11 @@ What it must change:
 - `Violation` has no successor of its own: `f.Writable(m)` answers whether the options admit a media
   type, and the `*MediaTypeConstraintError` of `f.Append(nil, m)` names the option it breaks.
 - `MediaTypeConstraintError.Bound` is an `int64`, and was an `int`.
-- `MarshalText` is `StandardMediaType.Append(nil, m)`, and so it refuses a media type of more than
-  1,024 code points, for `MaxLength`, which 1.0.0 wrote. It refuses the zero `MediaType` with a
-  `*MediaTypeSyntaxError` of `NO_SLASH` at -1, and 1.0.0 with an error of its own. `UnmarshalText`
-  is unchanged.
 
 No answer of a read changed: every text is read or refused as 1.0.0 read or refused it, for the
-same reason at the same index.
+same reason at the same index. `MarshalText`, `String` and `UnmarshalText` answer as at 1.0.0:
+`MarshalText` is the value's own text, held to no length, and `UnmarshalText` reads as
+`StandardMediaType` does.
 
 ## 1.0.0 - 2026-12-17
 

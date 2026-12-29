@@ -2,6 +2,7 @@ package httpfield
 
 import (
 	"hash/maphash"
+	"strconv"
 
 	"ltr8.io/unicode-units"
 )
@@ -31,6 +32,28 @@ func codePoints[T text](t T) int64 {
 		return int64(units.CodePointsInString(s))
 	}
 	return int64(units.CodePoints(any(t).([]byte)))
+}
+
+// ranged answers text[from:to], and panics where the range is out of the text: from below 0, to
+// below from, or to past len(text). A []byte slice expression checks to against the capacity and
+// not the length, so the check is made here, for a string and a []byte alike, before any octet is
+// read: a read never reaches octets past the length that the caller passed.
+func ranged[T text](text T, from, to int) T {
+	if from < 0 || to < from || to > len(text) {
+		panic("httpfield: the range [" + strconv.Itoa(from) + ":" + strconv.Itoa(to) +
+			"] is out of a text of " + strconv.Itoa(len(text)) + " bytes")
+	}
+	return text[from:to]
+}
+
+// handed is the text a caller's read refusal is handed: a string as it is, and octets copied to
+// the range's end and no further, so that every index is one into the caller's array and a short
+// range of a large one copies little.
+func handed[T text](text T, to int) string {
+	if s, ok := any(text).(string); ok {
+		return s
+	}
+	return string(any(text).([]byte)[:to])
 }
 
 // stringOf is the text as a string: a string itself, and octets copied once.
