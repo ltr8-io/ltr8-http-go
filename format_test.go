@@ -157,8 +157,10 @@ func TestTheLibrarysRefusals(t *testing.T) {
 			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintTypes, Bound: -1}},
 		{"Append, the zero MediaType", errOf(httpfield.StandardMediaType.Append(nil, httpfield.MediaType{})),
 			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonNoSlash, Index: -1}},
-		{"AppendParts", errOf(f.AppendParts(nil, "::text/html;a::", 2, 13, 6, 11)),
-			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonParameterName, Index: 11}},
+		{"AppendParts", errOf(f.AppendParts(nil, "\u00e9:text/html;a;", 3, 14, 7, 12)),
+			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonParameterName, Index: 14}},
+		{"AppendParts, no slash", errOf(f.AppendParts(nil, "x:texthtml", 2, 10, 10, 10)),
+			&httpfield.MediaTypeSyntaxError{Reason: httpfield.MediaTypeReasonNoSlash, Index: -1}},
 		{"AppendString, a length", errOf(f.AppendString(nil, "a/b")),
 			&httpfield.MediaTypeConstraintError{Constraint: httpfield.MediaTypeConstraintMinLength, Bound: 4}},
 	} {
@@ -289,6 +291,43 @@ func TestARefusedWriteWritesNothing(t *testing.T) {
 		out, err := write(dst)
 		if err == nil || len(out) != 5 || &out[0] != &dst[0] || string(buf) != "head:XXXXXXXXXXXXXXXXXXXX" {
 			t.Errorf("%s: %q, %v, and the buffer is %q", name, out, err, buf)
+		}
+	}
+}
+
+// A write by parts of a range of a larger text refuses as the read of that range does: the
+// library's own error counts its index from the start of the larger text, and a caller's refusal is
+// handed the range's text, with its index from that text's start. A character beyond U+FFFF and an
+// octet that is no UTF-8 stand before the range, so an index from the range's start, or one in
+// another unit, parts from the read's.
+func TestAWriteByPartsRefusesAsTheReadOfItsRange(t *testing.T) {
+	f, h := recording(t, httpfield.MediaTypeOptions{})
+	for _, inner := range []string{"text/html;a", "text/html;a=\"b", "text/html ", "text/h\u00e9", "texthtml",
+		"text/html;a=1;A=2", "*/html", "text/html;a=\"\x01\""} {
+		text := "\U0001F600\xff;" + inner + ";\U0001F600"
+		from, to := 6, 6+len(inner)
+		slash, subtypeEnd := to, to
+		if at := strings.IndexByte(inner, '/'); at >= 0 {
+			slash, subtypeEnd = from+at, from+at+1
+			for subtypeEnd < to && !strings.ContainsRune("; \t", rune(text[subtypeEnd])) {
+				subtypeEnd++
+			}
+		}
+		read := errOf(httpfield.StandardMediaType.ParseRange(text, from, to))
+		written := errOf(httpfield.StandardMediaType.AppendParts(nil, text, from, to, slash, subtypeEnd))
+		if read == nil || fmt.Sprintf("%#v", written) != fmt.Sprintf("%#v", read) {
+			t.Errorf("%q: the write by parts gives %#v, and the read of the range %#v", inner, written, read)
+		}
+		alone := errOf(httpfield.StandardMediaType.Parse(inner))
+		syntax, ok := errors.AsType[*httpfield.MediaTypeSyntaxError](alone)
+		if !ok {
+			t.Fatalf("%q: %v", inner, alone)
+		}
+		h.calls = nil
+		_ = errOf(f.AppendParts(nil, text, from, to, slash, subtypeEnd))
+		if want := fmt.Sprintf("write Syntax %q 1024 %s %d", inner, syntax.Reason, syntax.Index); len(h.calls) != 1 ||
+			h.calls[0] != want {
+			t.Errorf("%q: the caller's refusal is handed %q, want %q", inner, h.calls, want)
 		}
 	}
 }

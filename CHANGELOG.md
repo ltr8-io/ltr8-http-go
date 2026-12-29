@@ -6,8 +6,8 @@ port; its patch is this port's own.
 ## Unreleased
 
 The parser becomes a format, which reads and writes a media type under one set of options, for
-ltr8-io/ltr8-io-standards#99, as the Java port's `MediaTypeFormat` does. Against 1.0.0 it removes
-released names; each break is listed here.
+ltr8-io/ltr8-io-standards#99, by the family's rule of a format. Against 1.0.0 it removes released
+names; each break is listed here.
 
 What a caller of 1.0.0 loses:
 
@@ -35,7 +35,9 @@ What it gains:
   value function is handed, and `AppendString` of a text, with `Writable`, `WritableParts` and
   `WritableString`. What a format writes its read reads back as an equal media type, and what its
   read would refuse of the text it would write the write refuses alike; a length bound is the one
-  exception. A refused write answers the destination as it was.
+  exception. A refused write answers the destination as it was. A refusal of `AppendParts` is the
+  read's of its range: the library's own error counts its index from the start of the text, and a
+  caller's refusal is handed the range's text, with its index from that text's start.
 - `MediaTypeReadRefusal` and `MediaTypeWriteRefusal`, interfaces whose methods make the error a
   refused read or write returns, each handed the format: a read's `Syntax`, `Length` and
   `Constraint` the very string the read was given and its range, `Length` the count in code points

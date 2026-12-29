@@ -206,7 +206,10 @@ Each is easy to break silently; the test that holds it is named.
   and texts; a length bound is the one exception (`TestTheWriteRule`). A refused write leaves the
   destination as it was to its capacity (`TestARefusedWriteWritesNothing`). The parts a value
   function is handed are those `AppendParts` writes, and parts that no read hands panic
-  (`TestTheWriteByParts`); a value function is called once and never for a refusal
+  (`TestTheWriteByParts`). A write by parts of a range refuses as the read of the range does: the
+  library's own error counts its index from the text's start, and a caller's refusal is handed the
+  range's text and an index from its start (`TestAWriteByPartsRefusesAsTheReadOfItsRange`); a
+  value function is called once and never for a refusal
   (`TestTheValueFunction`). A format is shared by goroutines (`TestAFormatIsSharedByGoroutines`).
 - **One read and one write of each shape for each type**, found by signature (`tie/tie_test.go`,
   `TestNoTwoReadsShareAShape`).
@@ -270,7 +273,13 @@ Each is easy to break silently; the test that holds it is named.
   (`TestParameterByName`, `TestSuffix`).
 - **A read of part of a larger text** answers as the part alone does, with its length; a read of a
   slice counts an index from the slice's start, and a read of a range from the text's
-  (`TestARangeOfALargerText`, `TestHub`).
+  (`TestARangeOfALargerText`, `TestHub`). An index is exact in bytes after a character beyond U+FFFF
+  and after octets that are no UTF-8 (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
+- **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
+  `MediaType`, texts that are no UTF-8 and a typed nil as a refusal are refused or written as the
+  README says, and none panics (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no
+  reference into them, a write changes nothing of `dst` below its length, and a refused write
+  answers `dst` itself (`TestNothingOfTheCallersIsKeptOrChanged`).
 - **A range is checked against the text's length, in one place, `ranged`**, before any octet is
   read: a `[]byte` slice expression checks its end against the capacity, so a range past
   `len(text)` and within `cap(text)` would read octets the caller never passed. Every read of a
@@ -286,3 +295,5 @@ Each is easy to break silently; the test that holds it is named.
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
+- **No port is the reference**: the README's Origin names the hub's documents, its suite and the
+  RFCs, and no document or code of the port names another port (`TestTheDocumentsNameNoOtherPort`).

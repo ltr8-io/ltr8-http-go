@@ -679,10 +679,11 @@ func partsAt(text string, from, to, slash, subtypeEnd int) bool {
 // [ParseMediaTypeValueRange] reads back to the same text. The range's length is judged first,
 // counted no further than the bounds need; then the parts, which must be where a read of the range
 // finds them, and a write of parts that are not panics, as no read hands them; then the rest, as a
-// read of the range judges it. The refusal is handed the range, text[from:to], with each index and
-// each part counted from its start. Where the range holds no "/", slash and subtypeEnd are each to,
-// and the write is refused for [MediaTypeReasonNoSlash]. A refused write answers dst unchanged. A
-// range out of the text panics.
+// read of the range judges it. A caller's refusal is handed the range, text[from:to], with each
+// index and each part counted from its start; the library's own [*MediaTypeSyntaxError] counts its
+// index from the start of text, as a read of the range does. Where the range holds no "/", slash
+// and subtypeEnd are each to, and the write is refused for [MediaTypeReasonNoSlash]. A refused
+// write answers dst unchanged. A range out of the text panics.
 func (f *MediaTypeFormat) AppendParts(dst []byte, text string, from, to, slash, subtypeEnd int) ([]byte, error) {
 	part := ranged(text, from, to)
 	f.check()
@@ -698,6 +699,10 @@ func (f *MediaTypeFormat) AppendParts(dst []byte, text string, from, to, slash, 
 			from, to, from, slash, slash+1, subtypeEnd))
 	}
 	if j := assess(f, part); !j.ok() {
+		if f.write == nil {
+			// The library's own error is read by a caller who holds the whole text, as a read's is.
+			j.index = shifted(j.index, from)
+		}
 		return dst, f.refuseWrite(part, 0, j)
 	}
 	return append(dst, part...), nil

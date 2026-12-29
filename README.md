@@ -235,8 +235,10 @@ fmt.Println(mediaType, ok)
 ```
 
 A read of octets judges them where they are, and copies them once into the media type it answers.
-The quiet reads and the checks make no error and call no refusal. A range out of the text panics,
-as `text[from:to]` does.
+The quiet reads and the checks make no error and call no refusal. A range out of order, or past
+`len(text)`, panics with the library's message, before any octet is read: of a `[]byte`, a range
+within `cap(text)` and past its length panics too, since the octets past the length are none the
+caller passed.
 
 The reads by a value function are functions of the package, since a method of Go 1.26 cannot take a
 type parameter. The function is handed the text and where the parts of the media type stand in it:
@@ -292,7 +294,10 @@ write is refused for `NO_SLASH` at -1, the refusal of its text, the empty one, a
 `AppendParts` writes `text[from:to]` as it is, and judges it as the read of the range would. The
 parts must be where a read of the range finds them, since no read hands others: parts that are not
 panic, after the length is judged, and `WritableParts` answers `false` of them. Where the range
-holds no `/`, `slash` and `subtypeEnd` are each `to`, and the write is refused for `NO_SLASH`.
+holds no `/`, `slash` and `subtypeEnd` are each `to`, and the write is refused for `NO_SLASH`. A
+refusal is the read's of the range: the library's own error counts its index from the start of
+`text`, as `ParseRange` does, and a caller's `WriteRefusal` is handed the range's text,
+`text[from:to]`, with each index and each part counted from its start.
 
 To a `bytes.Buffer`, `buf.Write(f.Append(buf.AvailableBuffer(), mediaType))` copies nothing. There
 is no write to an `io.Writer`: a write to one may fail half done, and a refused write writes
@@ -548,6 +553,16 @@ and the string of each value that holds a `"` or a `\`. That string is in a bloc
 between the quotes as it is written, and not by the value it reads to: 4,000 characters written as
 4,000 pairs hold 8,192 octets. Go rounds a block up to its size class, so
 `text/html;charset=utf-8` holds a text of 24 octets and a slice of 32, besides the 56.
+
+## Origin
+
+This port is written from the hub's documents, its
+[`docs/surface.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/surface.md) and
+[`docs/differences.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/differences.md), from
+its conformance suite, [`conformance/cases/`](https://github.com/ltr8-io/ltr8-http/tree/main/conformance/cases)
+and the contract in its README, and from the RFC Editor's text of RFC 9110 sections 5.6.2 to 5.6.6
+and 8.3, RFC 6838 sections 4.2 and 4.3, and RFC 6839. No other port is its reference. Like every
+port of the project, it knows nothing of TSON and is useful without it.
 
 ## Requirements
 
