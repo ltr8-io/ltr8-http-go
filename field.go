@@ -48,16 +48,17 @@ func owsStart[T text](t T, from, end int) int {
 // RFC 9651's Token, which must begin with a letter or "*" and may hold ":" and "/".
 func ValidToken(text string) bool { return validToken(text, 0, len(text)) }
 
-// ValidTokenRange reports whether text[from:to] is a token. A range out of the text panics, as
-// text[from:to] does.
+// ValidTokenRange reports whether text[from:to] is a token. A range out of order or past len(text)
+// panics, with the library's message, as it does in every function of a range here; a range of
+// octets past len(text) panics though it be within cap(text).
 func ValidTokenRange(text string, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return validToken(text, from, to)
 }
 
 // ValidTokenBytes reports whether text[from:to] is a token, judged where the octets are.
 func ValidTokenBytes(text []byte, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return validToken(text, from, to)
 }
 
@@ -74,26 +75,26 @@ func ValidFieldNameBytes(text []byte, from, to int) bool { return ValidTokenByte
 // TokenEnd answers where the run of tchar that begins text[from:to] ends: from where the range does
 // not begin with one. The index counts bytes from the start of text.
 func TokenEnd(text string, from, to int) int {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return tokenEnd(text, from, to)
 }
 
 // TokenStart answers where the run of tchar that ends text[from:end] begins: end where the range
 // does not end with one. The index counts bytes from the start of text.
 func TokenStart(text string, from, end int) int {
-	_ = text[from:end]
+	_ = ranged(text, from, end)
 	return tokenStart(text, from, end)
 }
 
 // OWSEnd answers where the run of spaces and tabs that begins text[from:to] ends.
 func OWSEnd(text string, from, to int) int {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return owsEnd(text, from, to)
 }
 
 // OWSStart answers where the run of spaces and tabs that ends text[from:end] begins.
 func OWSStart(text string, from, end int) int {
-	_ = text[from:end]
+	_ = ranged(text, from, end)
 	return owsStart(text, from, end)
 }
 
@@ -103,7 +104,7 @@ func OWSStart(text string, from, end int) int {
 // element's, for its reader to refuse. The list is split and not judged, and is not RFC 9651's
 // List.
 func ListElementStart(text string, from, to int) int {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return listElementStart(text, from, to)
 }
 
@@ -113,7 +114,7 @@ func ListElementStart(text string, from, to int) int {
 // character is the element's. A field whose element may hold a quote that opens no quoted string,
 // as an entity-tag's may, is not read by this rule.
 func ListElementEnd(text string, from, to int) int {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return listElementEnd(text, from, to)
 }
 
@@ -247,14 +248,14 @@ func ParseQuotedString(text string) (string, error) { return parseQuoted(text, 0
 // ParseQuotedStringRange reads text[from:to] as [ParseQuotedString] reads a text. An index of a
 // refusal counts bytes from the start of text.
 func ParseQuotedStringRange(text string, from, to int) (string, error) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return parseQuoted(text, from, to)
 }
 
 // ParseQuotedStringBytes reads text[from:to] as [ParseQuotedString] reads a text, judging the
 // octets where they are and copying the text quoted.
 func ParseQuotedStringBytes(text []byte, from, to int) (string, error) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return parseQuoted(text, from, to)
 }
 
@@ -265,14 +266,14 @@ func TryParseQuotedString(text string) (string, bool) { return tryParseQuoted(te
 // TryParseQuotedStringRange reads text[from:to] as [ParseQuotedStringRange] does, and answers false
 // where it refuses.
 func TryParseQuotedStringRange(text string, from, to int) (string, bool) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return tryParseQuoted(text, from, to)
 }
 
 // TryParseQuotedStringBytes reads text[from:to] as [ParseQuotedStringBytes] does, and answers false
 // where it refuses.
 func TryParseQuotedStringBytes(text []byte, from, to int) (string, bool) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return tryParseQuoted(text, from, to)
 }
 
@@ -284,14 +285,14 @@ func ValidQuotedString(text string) bool {
 
 // ValidQuotedStringRange reports whether [ParseQuotedStringRange] reads text[from:to].
 func ValidQuotedStringRange(text string, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	_, reason, _ := quotedString(text, from, to)
 	return reason == ""
 }
 
 // ValidQuotedStringBytes reports whether [ParseQuotedStringBytes] reads text[from:to].
 func ValidQuotedStringBytes(text []byte, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	_, reason, _ := quotedString(text, from, to)
 	return reason == ""
 }
@@ -364,14 +365,14 @@ func ParseFieldValue(text string) (string, error) { return parseFieldValue(text,
 // ParseFieldValueRange reads text[from:to] as [ParseFieldValue] reads a text, and answers that
 // slice. An index of a refusal counts bytes from the start of text.
 func ParseFieldValueRange(text string, from, to int) (string, error) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return parseFieldValue(text, from, to)
 }
 
 // ParseFieldValueBytes reads text[from:to] as [ParseFieldValue] reads a text, and answers its
 // octets as a new string.
 func ParseFieldValueBytes(text []byte, from, to int) (string, error) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	return parseFieldValue(text, from, to)
 }
 
@@ -386,7 +387,7 @@ func TryParseFieldValue(text string) (string, bool) {
 // TryParseFieldValueRange reads text[from:to] as [ParseFieldValueRange] does, and answers false
 // where it refuses.
 func TryParseFieldValueRange(text string, from, to int) (string, bool) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	if reason, _ := fieldValue(text, from, to); reason != "" {
 		return "", false
 	}
@@ -396,7 +397,7 @@ func TryParseFieldValueRange(text string, from, to int) (string, bool) {
 // TryParseFieldValueBytes reads text[from:to] as [ParseFieldValueBytes] does, and answers false
 // where it refuses.
 func TryParseFieldValueBytes(text []byte, from, to int) (string, bool) {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	if reason, _ := fieldValue(text, from, to); reason != "" {
 		return "", false
 	}
@@ -411,14 +412,14 @@ func ValidFieldValue(text string) bool {
 
 // ValidFieldValueRange reports whether [ParseFieldValueRange] reads text[from:to].
 func ValidFieldValueRange(text string, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	reason, _ := fieldValue(text, from, to)
 	return reason == ""
 }
 
 // ValidFieldValueBytes reports whether [ParseFieldValueBytes] reads text[from:to].
 func ValidFieldValueBytes(text []byte, from, to int) bool {
-	_ = text[from:to]
+	_ = ranged(text, from, to)
 	reason, _ := fieldValue(text, from, to)
 	return reason == ""
 }

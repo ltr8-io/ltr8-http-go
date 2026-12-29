@@ -103,8 +103,8 @@ func (m MediaType) MarshalText() ([]byte, error) {
 // UnmarshalText is the read of [StandardMediaType], ParseBytes(text, 0, len(text)): it reads text
 // as that format does, to the default length of 1,024 code points. A refusal is a
 // [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. The length is
-// judged before any octet is copied, and read no further than the count needs. m keeps nothing of
-// text.
+// judged before any octet is copied, and the error of a length counts the text whole. m keeps
+// nothing of text.
 //
 // A media type of more than 1,024 code points, which a format with a raised MaxLength reads, is
 // written by [MediaType.MarshalText] and refused by UnmarshalText, as at 1.0.0: a length past the

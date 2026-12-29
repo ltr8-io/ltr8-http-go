@@ -444,7 +444,8 @@ func (f *AcceptFormat) check() {
 
 // An AcceptReadRefusal makes the error that a refused read of an [AcceptFormat] returns, as a
 // [MediaTypeReadRefusal] does of a media type: it is handed the very string the read was given, or
-// a read of a []byte's whole array as a new string, and the range. A nil error answered panics.
+// of a read of a []byte the array up to the range's end as a new string, and the range. A nil
+// error answered panics.
 type AcceptReadRefusal interface {
 	// Syntax is the error for text[from:to], which is no Accept or no media range: why, and where,
 	// a byte index into text, counted from its start.
@@ -490,7 +491,7 @@ func assessAcceptLength[T text](f *AcceptFormat, part T) acceptJudged {
 // assessField judges text[from:to] as a field, its length first, and answers the number of its
 // elements. An index is into text. It allocates nothing, so that a refusal costs its error alone.
 func assessField[T text](f *AcceptFormat, text T, from, to int) (acceptJudged, int) {
-	if j := assessAcceptLength(f, text[from:to]); !j.ok() {
+	if j := assessAcceptLength(f, ranged(text, from, to)); !j.ok() {
 		return j, 0
 	}
 	n := 0
@@ -506,7 +507,7 @@ func assessField[T text](f *AcceptFormat, text T, from, to int) (acceptJudged, i
 
 // assessRange judges text[from:to] as one media range, its length first.
 func assessRange[T text](f *AcceptFormat, text T, from, to int) (rangeShape, acceptJudged) {
-	if j := assessAcceptLength(f, text[from:to]); !j.ok() {
+	if j := assessAcceptLength(f, ranged(text, from, to)); !j.ok() {
 		return rangeShape{}, j
 	}
 	rs, reason, index := judgeRange(text[from:to])
@@ -532,7 +533,7 @@ func refuseAccept[T text](f *AcceptFormat, text T, from, to int, j acceptJudged)
 		}
 		return &AcceptSyntaxError{Reason: j.reason, Index: j.index}
 	}
-	whole := stringOf(text)
+	whole := handed(text, to)
 	if j.constraint != "" {
 		return answered(f.read.Length(whole, from, to, f, j.constraint, codePoints(text[from:to]), f.bound(j.constraint)),
 			"AcceptReadRefusal", "Length")
@@ -610,7 +611,8 @@ func (f *AcceptFormat) Parse(text string) (Accept, error) {
 }
 
 // ParseRange reads text[from:to] as [AcceptFormat.Parse] reads a text. An index counts from the
-// start of text. A range out of the text panics.
+// start of text. A range out of order or past len(text) panics, with the library's message; so
+// does a range of octets past len(text), though it be within cap(text), in every read of a range.
 func (f *AcceptFormat) ParseRange(text string, from, to int) (Accept, error) {
 	return readAccept(f, text, from, to, false)
 }
