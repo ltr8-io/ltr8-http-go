@@ -37,10 +37,12 @@ type MediaTypeOptions struct {
 	// is empty and not nil admits nothing.
 	Suffixes []string
 	// ReadRefusal makes the error that a refused read returns. Where it is nil a read returns the
-	// library's own, a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError].
+	// library's own, a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError]. A typed nil
+	// pointer in it is the caller's refusal and is called, as Go calls a method of a nil pointer.
 	ReadRefusal MediaTypeReadRefusal
 	// WriteRefusal makes the error that a refused write returns. Where it is nil a write returns
-	// the library's own, a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError].
+	// the library's own, a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError]. A typed nil
+	// pointer in it is the caller's refusal and is called, as Go calls a method of a nil pointer.
 	WriteRefusal MediaTypeWriteRefusal
 }
 

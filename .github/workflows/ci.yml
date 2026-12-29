@@ -57,6 +57,10 @@ jobs:
       - name: Fuzz
         run: go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
 
+      # A format is shared by goroutines, and the race detector watches the tests that share one.
+      - name: Race
+        run: go test -race -run 'Goroutines' .
+
       # Where an int has 32 bits.
       - name: Test on a 32-bit platform
         run: go test ./...

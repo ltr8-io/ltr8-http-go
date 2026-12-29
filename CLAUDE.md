@@ -54,6 +54,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run 'Goroutines' .  # the tests that share a format, under the race detector
 GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
 ```
 
@@ -277,7 +278,8 @@ Each is easy to break silently; the test that holds it is named.
   and after octets that are no UTF-8 (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
 - **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
   `MediaType`, texts that are no UTF-8 and a typed nil as a refusal are refused or written as the
-  README says, and none panics (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no
+  README says, and none panics but in a method of the typed nil, which is the caller's and is called
+  as Go calls one (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no
   reference into them, a write changes nothing of `dst` below its length, and a refused write
   answers `dst` itself (`TestNothingOfTheCallersIsKeptOrChanged`).
 - **A range is checked against the text's length, in one place, `ranged`**, before any octet is
