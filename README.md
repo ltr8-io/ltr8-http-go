@@ -325,8 +325,8 @@ nothing, and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 
 `MinLength` above the maximum (which is 1,024 where none is set), a `Types` name that is no
 `restricted-name` and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice
 admits what it admits once. `AllowParameters` is the one option that is true where it is unset: it
-is the released name, which the family's rule for a boolean option breaks, and the hub decides its
-renaming, in ltr8-io/ltr8-http#56.
+is the released name, which the family's rule for a boolean option breaks. ltr8-io/ltr8-http#56
+corrects it, and the new name is the hub's to give.
 
 **The error is not to be ignored**: the `*MediaTypeFormat` beside it is nil. A format keeps its own
 copy of the lists, and changing a list afterwards changes nothing. Its accessors, `MinLength()`,
@@ -405,8 +405,10 @@ A read of octets hands its refusal the array up to the range's end as a new stri
 call alone, whose every byte is the array's, so that an index into it is one into the array, and a
 short range of a large array copies little. A method is called only where a read or a write refuses:
 never by a quiet read, a check, or a read or a write that succeeds. Each answers an error and never
-a value; a nil error panics. The library's own errors are what a format of a nil refusal returns,
-and a caller that answers some kinds itself makes the library's for the rest,
+a value; a nil error panics. A refusal that is a typed nil pointer in the interface is the caller's,
+and is called as Go calls a method of a nil pointer: the library does not look inside it, and a
+panic in such a method is the caller's. The library's own errors are what a format of a nil
+refusal returns, and a caller that answers some kinds itself makes the library's for the rest,
 `&httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}`, since their fields are exported.
 
 ```go
@@ -476,10 +478,11 @@ for start := httpfield.ListElementStart(text, 0, len(text)); start < len(text); 
 An `AcceptFormat` reads an `Accept` field to an `Accept`, its media ranges in the field's order,
 and one element to a `MediaRange`. `StandardAccept` is the format of no option, and
 `NewAcceptFormat` makes one of `AcceptOptions`: `MinLength` and `MaxLength`, 1,024 code points by
-default and 8,192 at most, and a `ReadRefusal` and a `WriteRefusal`, as a media type's are. The
-text is the field's combined value: a caller with several lines joins them with `", "`. That the
-list rule is a public question is the owner's ruling; its names and shape, and the other choices
-`Accept` rests on, await one, as the hub's `docs/surface.md` says, and may change.
+default and 8,192 at most, and a `ReadRefusal` and a `WriteRefusal`, as a media type's are: a
+typed nil pointer in either is the caller's, and is called. The text is the field's combined
+value: a caller with several lines joins them with `", "`. That the list rule is a public question
+is the owner's ruling; its names and shape, and the other choices `Accept` rests on, await one, as
+the hub's `docs/surface.md` says, and may change.
 
 ```go
 accept, err := httpfield.StandardAccept.Parse("Text/HTML, text/*;q=0.50, */*;q=0.1")
@@ -690,6 +693,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run 'Goroutines' .  # the tests that share a format, under the race detector
 GOARCH=386 go test ./...         # where an int has 32 bits; it runs on x86 alone
 ```
 

@@ -2,6 +2,7 @@ package httpfield_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,6 +176,23 @@ func TestAWriteUnderOptions(t *testing.T) {
 		if out, err := f.Append(nil, m); err != nil || string(out) != tc.written || !f.Writable(m) {
 			t.Errorf("%q is written %q, %v, want %q", tc.text, out, err, tc.written)
 		}
+	}
+	// choice-accept-length.write-upper-bound.6: a value of 1,637 ranges, which a format of the
+	// upper bound reads from its text with bare commas, 6,557 code points, and whose canonical
+	// text, a comma and a space between each two, is one past the bound.
+	upper, err := httpfield.NewAcceptFormat(httpfield.AcceptOptions{MaxLength: new(int64(8192))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := strings.Repeat("a/b,", 1636) + "c/ddddd;q=0.5"
+	value, err := upper.Parse(field)
+	if err != nil || len(field) != 6557 || len(slices.Collect(value.Ranges())) != 1637 {
+		t.Fatalf("write-upper-bound.6 is not read: %v", err)
+	}
+	if out, err := upper.Append([]byte("x"), value); string(out) != "x" || upper.Writable(value) {
+		t.Errorf("write-upper-bound.6 is written: %v", err)
+	} else if c, count, bound := lengthOf(err); c != "MaxLength" || count != 8193 || bound != 8192 {
+		t.Errorf("write-upper-bound.6: %v, want MaxLength of 8193", err)
 	}
 	three, err := httpfield.NewAcceptFormat(httpfield.AcceptOptions{MaxLength: new(int64(3)), MinLength: new(int64(3))})
 	if err != nil {

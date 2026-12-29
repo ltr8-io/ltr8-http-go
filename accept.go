@@ -364,10 +364,12 @@ type AcceptOptions struct {
 	// is judged by its length before it is parsed. Each ill-formed subpart of UTF-8 is one.
 	MaxLength *int64
 	// ReadRefusal makes the error that a refused read returns. Where it is nil a read returns the
-	// library's own, an [*AcceptSyntaxError] or an [*AcceptConstraintError].
+	// library's own, an [*AcceptSyntaxError] or an [*AcceptConstraintError]. A typed nil pointer
+	// in it is the caller's refusal and is called, as Go calls a method of a nil pointer.
 	ReadRefusal AcceptReadRefusal
 	// WriteRefusal makes the error that a refused write returns. Where it is nil a write returns
-	// the library's own.
+	// the library's own. A typed nil pointer in it is the caller's refusal and is called, as Go
+	// calls a method of a nil pointer.
 	WriteRefusal AcceptWriteRefusal
 }
 

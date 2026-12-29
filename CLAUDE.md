@@ -58,6 +58,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run 'Goroutines' .  # the tests that share a format, under the race detector
 GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
 ```
 
@@ -257,7 +258,8 @@ Each is easy to break silently; the test that holds it is named.
   that length, with the code points written as its count: the suite's thirteen spellings out of
   bounds (`TestASpellingOutOfBoundsIsRefusedByTheWrite`). A value refused for a constraint on it
   is refused alike by the write again, with no count, and a length refusal of a read or a write
-  holds the text's code points (`TestAWriteUnderOptions`).
+  holds the text's code points, as does the write of an `Accept` whose canonical text is one past
+  the upper bound, though its text was read within it (`TestAWriteUnderOptions`).
 - **One read and one write of each shape for each type**, found by signature (`tie/tie_test.go`,
   `TestNoTwoReadsShareAShape`).
 - **A name that repeats is found in one step a name**, by a table on the stack that is sized for the
@@ -329,10 +331,10 @@ Each is easy to break silently; the test that holds it is named.
   count of code points with them (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
 - **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
   `MediaType`, `MediaRange` and `Accept`, texts and values that are no UTF-8 and a typed nil as a
-  refusal are refused or written as the README says, and none panics
-  (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no reference into them, a write
-  changes nothing of `dst` below its length, and a refused write answers `dst` itself
-  (`TestNothingOfTheCallersIsKeptOrChanged`).
+  refusal are refused or written as the README says, and none panics but in a method of the typed
+  nil, which is the caller's and is called as Go calls one (`TestWhatACallerHandsIsNotTrusted`); a
+  read of octets keeps no reference into them, a write changes nothing of `dst` below its length,
+  and a refused write answers `dst` itself (`TestNothingOfTheCallersIsKeptOrChanged`).
 - **A range is checked against the text's length, in one place, `ranged`**, before any octet is
   read: a `[]byte` slice expression checks its end against the capacity, so a range past
   `len(text)` and within `cap(text)` would read octets the caller never passed. Every read of a
