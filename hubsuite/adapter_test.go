@@ -1083,6 +1083,9 @@ func httpFormatAdapter(format string) *FormatAdapter {
 		}
 	case "token-or-quoted-string":
 		fa.Continues = [2]string{"a", "b"}
+		// The hub's docs/surface.md: AppendTokenOrQuotedString refuses with a *FieldSyntaxError,
+		// the type quoted-string's reads refuse with.
+		fa.WriterSyntax = []string{"QUOTED_CHARACTER"}
 	}
 	return fa
 }
