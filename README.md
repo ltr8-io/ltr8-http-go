@@ -5,7 +5,7 @@
 [RFC 6838](https://www.rfc-editor.org/rfc/rfc6838) section 4.2 and the structured syntax suffix of
 [RFC 6839](https://www.rfc-editor.org/rfc/rfc6839): `application/ld+json; charset=utf-8`. It reads a
 text strictly, tells a caller why and where a text is refused, writes one canonical text for a
-media type, and holds a read to a length and to options.
+media type, and holds a read and a write to a length and to options.
 
 The standard library's `mime.ParseMediaType` reads texts that these RFCs refuse, and gives no reason
 or place for one it refuses. The package never hands a text to it: see What `mime` reads.
@@ -31,11 +31,15 @@ name is not `http`, since a caller imports `net/http` too, and each name in the 
 import httpfield "ltr8.io/http"
 ```
 
+A **format** reads a text to a media type and writes a media type as text, under the options it was
+made of. It is immutable and safe for any number of goroutines. `httpfield.StandardMediaType` is the
+format of no option, and `httpfield.NewMediaTypeFormat` makes one of other options.
+
 A read gives a `MediaType` and an error. Beside an error the value is the zero `MediaType`, which is
 no media type: no read gives it, and its text, type and subtype are empty.
 
 ```go
-mediaType, err := httpfield.ParseMediaType(`Application/LD+JSON; Profile="https://example.com/p"; Charset=UTF-8`)
+mediaType, err := httpfield.StandardMediaType.Parse(`Application/LD+JSON; Profile="https://example.com/p"; Charset=UTF-8`)
 if err != nil {
 	panic(err)
 }
@@ -78,8 +82,8 @@ Two media types are equal where their texts are, so `Equal` compares them, and t
 is the key of a map. The zero `MediaType` is equal to itself and to no other.
 
 ```go
-a, _ := httpfield.ParseMediaType("Text/HTML; Charset=UTF-8")
-b, _ := httpfield.ParseMediaType(`text/html;charset="utf-8";`)
+a, _ := httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8")
+b, _ := httpfield.StandardMediaType.Parse(`text/html;charset="utf-8";`)
 fmt.Println(a.Equal(b), a.String() == b.String())
 // Output:
 // true true
@@ -97,18 +101,21 @@ so `encoding/json` writes one as a string and reads one from a string, as a fiel
 slice and a value of a map. It is no key of a map, since it is not comparable: the `String` of one
 is.
 
-- `MarshalText` gives the canonical text. It refuses the zero `MediaType`, which is no media type,
-  and so a field that may hold none is `omitzero`, or a pointer.
-- `UnmarshalText` reads exactly as `ParseMediaType` does, to the default length of 1,024 code
-  points. It judges the length before it copies any octet. A refusal is the same
-  `*MediaTypeSyntaxError` or `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON
-  `null` is no text, and `encoding/json` leaves the field as it was without calling it. It keeps
-  nothing of the octets it is given.
-- **A media type of more than 1,024 code points, which a parser with a raised `MaxLength` can
-  read, is written by `MarshalText` and refused by `UnmarshalText`.** A length past the default is a
-  developer's explicit choice, and decoding a stranger's text makes none. A field that may hold one
-  is a `string`, which that parser reads. The same goes for a field that takes text from a stranger
-  under a lower limit.
+- `MarshalText` gives the canonical text, as `String` does: the value's own text, which takes no
+  format and is held to no length, as at 1.0.0. It refuses the zero `MediaType`, which is no media
+  type, with the error of 1.0.0, and so a field that may hold none is `omitzero`, or a pointer. A
+  media type is written under a format's options by that format's `Append`.
+- `UnmarshalText` is `StandardMediaType.ParseBytes(text, 0, len(text))`: it reads exactly as
+  `StandardMediaType.Parse` does, to the default length of 1,024 code points. It judges the length
+  before it copies any octet. A refusal is the same `*MediaTypeSyntaxError` or
+  `*MediaTypeConstraintError`, and leaves the receiver as it was. A JSON `null` is no text, and
+  `encoding/json` leaves the field as it was without calling it. It keeps nothing of the octets it
+  is given.
+- **A media type of more than 1,024 code points, which a format with a raised `MaxLength` can
+  read, is written by `MarshalText` and refused by `UnmarshalText`**, as at 1.0.0. A length past
+  the default is a developer's explicit choice, and decoding a stranger's text makes none. A field
+  that may hold one is a `string`, which that format reads. The same goes for a field that takes
+  text from a stranger under a lower limit.
 - `encoding/json` turns a lone surrogate, and an octet that is no UTF-8, into U+FFFD before it
   gives the text to `UnmarshalText`, and no media type holds that character, so the read refuses
   it: `"text/\ud800"` is refused as `SUBTYPE_CHARACTER` at 5.
@@ -182,45 +189,149 @@ The message of an error says what is wrong and where, and **quotes none of the t
 holds no text, and no media type, so it is safe to log:
 
 ```go
-_, err := httpfield.ParseMediaType("text/html;charset")
+_, err := httpfield.StandardMediaType.Parse("text/html;charset")
 if refusal, ok := errors.AsType[*httpfield.MediaTypeSyntaxError](err); ok {
 	fmt.Println(refusal.Reason, refusal.Index)
 }
-_, err = httpfield.ParseMediaType("text/" + strings.Repeat("a", 1024))
+_, err = httpfield.StandardMediaType.Parse("text/" + strings.Repeat("a", 1024))
 fmt.Println(err)
 // Output:
 // PARAMETER_NAME 17
 // httpfield: the text is longer than MaxLength, which is 1024 code points
 ```
 
-`ValidMediaType(text)` answers whether the text is read, and allocates nothing, for a text refused
-as for one read. `ValidMediaTypeName(text)` answers whether a text is a `restricted-name`: 1 to 127
-characters, all ASCII.
+`StandardMediaType.Valid(text)` answers whether the text is read, and allocates nothing, for a text
+refused as for one read. `ValidMediaTypeName(text)` answers whether a text is a `restricted-name`: 1
+to 127 characters, all ASCII.
+
+### The reads
+
+Each read takes a whole `string`, a range of one, or a range of a `[]byte`:
+
+| Read | Of a text | Of a range of a text | Of a range of octets | Answers |
+|---|---|---|---|---|
+| The media type | `Parse(text)` | `ParseRange(text, from, to)` | `ParseBytes(octets, from, to)` | a `MediaType` and an `error` |
+| Quiet | `TryParse` | `TryParseRange` | `TryParseBytes` | the media type and `false` where `Parse` refuses |
+| The text as given | `ParseString` | `ParseStringRange` | `ParseStringBytes` | the text itself, judged as `Parse` judges it, and an `error` |
+| Quiet | `TryParseString` | `TryParseStringRange` | `TryParseStringBytes` | the text and `false` where it refuses |
+| The check | `Valid` | `ValidRange` | `ValidBytes` | whether `Parse` reads it |
+| A value of the caller's | `ParseMediaTypeValue(f, text, value)` | `ParseMediaTypeValueRange` | `ParseMediaTypeValueBytes` | the caller's value and an `error` |
+| Quiet | `TryParseMediaTypeValue` | `TryParseMediaTypeValueRange` | `TryParseMediaTypeValueBytes` | the value and `false` where it refuses |
+
+Every read of one format reads a text exactly where `Parse` does, and refuses it for the same reason
+at the same index. **An index counts bytes from the start of the text given**, and not from `from`:
+a range is read where it lies, so that an index is one into the caller's whole text. What stands
+before and after the range changes no answer, and the length is the range's.
+
+```go
+field := "Content-Type: text/html;charset"
+_, err := httpfield.StandardMediaType.ParseRange(field, 14, len(field))
+fmt.Println(err)
+mediaType, ok := httpfield.StandardMediaType.TryParseBytes([]byte(field), 14, 23)
+fmt.Println(mediaType, ok)
+// Output:
+// httpfield: not a media type: a parameter that is not a name followed by "=", at byte 31
+// text/html true
+```
+
+A read of octets judges them where they are, and copies them once into the media type it answers.
+The quiet reads and the checks make no error and call no refusal. A range out of order, or past
+`len(text)`, panics with the library's message, before any octet is read: of a `[]byte`, a range
+within `cap(text)` and past its length panics too, since the octets past the length are none the
+caller passed.
+
+The reads by a value function are functions of the package, since a method of Go 1.26 cannot take a
+type parameter. The function is handed the text and where the parts of the media type stand in it:
+the type is `text[from:slash]`, the subtype `text[slash+1:subtypeEnd]`, and the parameters, where
+there are any, `text[subtypeEnd:to]`. It is called once, only once the whole text and every option
+are judged, and never for a text refused, and no `MediaType` is made. A read of a string hands it
+the very string given; a read of octets copies the range alone to a new string and hands it that,
+from 0.
+
+```go
+isJSON := func(text string, from, to, slash, subtypeEnd int) bool {
+	return strings.HasSuffix(strings.ToLower(text[slash+1:subtypeEnd]), "json")
+}
+json, err := httpfield.ParseMediaTypeValue(httpfield.StandardMediaType, "application/LD+JSON; a=b", isJSON)
+fmt.Println(json, err)
+// Output:
+// true <nil>
+```
+
+### The writes
+
+A format writes by appending to the caller's `[]byte`, as Go's own writers do, and answers the
+longer slice:
+
+| Write | Of | Its check |
+|---|---|---|
+| `Append(dst, mediaType)` | a `MediaType`, as its canonical text | `Writable(mediaType)` |
+| `AppendParts(dst, text, from, to, slash, subtypeEnd)` | a caller's own value, as the parts a value function is handed | `WritableParts(text, from, to, slash, subtypeEnd)` |
+| `AppendString(dst, text)` | a text, as it is, where `ParseString` reads it | `WritableString(text)` |
+
+```go
+mediaType, _ := httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8; A=\"b c\"")
+dst, err := httpfield.StandardMediaType.Append([]byte("Content-Type: "), mediaType)
+fmt.Println(string(dst), err)
+images, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"image"}})
+dst, err = images.Append(nil, mediaType)
+fmt.Println(len(dst), err)
+// Output:
+// Content-Type: text/html;a="b c";charset=utf-8 <nil>
+// 0 httpfield: the type of the media type is none of Types
+```
+
+**What a format writes, its read reads back as an equal media type, and what its read would refuse
+of the text it would write, the write refuses**, with the same reason and index, or the same
+constraint and bound. A refused write answers `dst` as it was, and writes nothing past its length
+either. A write is held to the format's lengths and options, as a read is: `StandardMediaType`
+writes a media type of at most 1,024 code points. **The one exception to the rule is a length
+bound**: the canonical text may be shorter than the text read, so `Text/HTML ; a=b` under a
+`MinLength` of 14 is read, and the write of `text/html;a=b` is refused. `ParseString` and
+`AppendString` go both ways under every option. The zero `MediaType` is no media type, and its
+write is refused for `NO_SLASH` at -1, the refusal of its text, the empty one, after the length.
+
+`AppendParts` writes `text[from:to]` as it is, and judges it as the read of the range would. The
+parts must be where a read of the range finds them, since no read hands others: parts that are not
+panic, after the length is judged, and `WritableParts` answers `false` of them. Where the range
+holds no `/`, `slash` and `subtypeEnd` are each `to`, and the write is refused for `NO_SLASH`. A
+refusal is the read's of the range: the library's own error counts its index from the start of
+`text`, as `ParseRange` does, and a caller's `WriteRefusal` is handed the range's text,
+`text[from:to]`, with each index and each part counted from its start.
+
+To a `bytes.Buffer`, `buf.Write(f.Append(buf.AvailableBuffer(), mediaType))` copies nothing. There
+is no write to an `io.Writer`: a write to one may fail half done, and a refused write writes
+nothing.
 
 ### Options and the length of a text
 
-A `MediaTypeParser` holds a read to options. `NewMediaTypeParser` makes one, or refuses options that
-admit nothing:
+`NewMediaTypeFormat` makes a format of `MediaTypeOptions`, or refuses options that admit nothing:
 
 | Option | Admits | Unset |
 |---|---|---|
-| `MinLength`, a `*int` | a text of at least this many code points, 0 or more | any length |
-| `MaxLength`, a `*int` | a text of at most this many code points, 1 to 8,192 | 1,024 |
+| `MinLength`, a `*int64` | a text of at least this many code points, 0 or more | any length |
+| `MaxLength`, a `*int64` | a text of at most this many code points, 1 to 8,192 | 1,024 |
 | `AllowParameters`, a `*bool` | where false, a media type with no parameter; `text/plain;` has none | true |
 | `Types`, a `[]string` | a media type whose type is one of the names, compared without ASCII case | any type |
 | `Suffixes`, a `[]string` | a subtype that is one of the names or ends in `+` and one of them, without case | any subtype |
+| `ReadRefusal`, a `MediaTypeReadRefusal` | the error of a refused read, made by the caller | the library's errors |
+| `WriteRefusal`, a `MediaTypeWriteRefusal` | the error of a refused write, made by the caller | the library's errors |
 
 An option is a pointer or a slice, and unset where it is `nil`: `0` and `false` are values a caller
-sets, and `new(64)` writes one. A `Types` or `Suffixes` that is empty and not `nil` admits nothing,
-and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 1 or above 8,192, a
+sets, and `new(int64(64))` writes one. A `Types` or `Suffixes` that is empty and not `nil` admits
+nothing, and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 1 or above 8,192, a
 `MinLength` above the maximum (which is 1,024 where none is set), a `Types` name that is no
 `restricted-name` and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice
-admits what it admits once.
+admits what it admits once. `AllowParameters` is the one option that is true where it is unset: it
+is the released name, which the family's rule for a boolean option breaks. ltr8-io/ltr8-http#56
+corrects it, and the new name is the hub's to give.
 
-The parser keeps its own copy of the lists, and changing a list afterwards changes nothing. **The
-parser beside an error of options is the zero `MediaTypeParser`**, which is also what
-`NewMediaTypeParser` makes of no option: it reads any media type of up to 1,024
-code points. A caller who ignores the error has no option at all.
+**The error is not to be ignored**: the `*MediaTypeFormat` beside it is nil. A format keeps its own
+copy of the lists, and changing a list afterwards changes nothing. Its accessors, `MinLength()`,
+`MaxLength()`, `AllowParameters()`, `Types()` and `Suffixes()`, answer what holds in it, the
+defaults among it, so a format made again from them reads and writes as it does; `Types()` and
+`Suffixes()` answer a copy, and `false` where the option is unset. The zero `MediaTypeFormat` is
+none that a caller made, and panics where it is used.
 
 The length is the code points of the text as it is written, whitespace and quoting included, and is
 judged before the text is parsed: a text that is too long is refused for that, whatever else is
@@ -229,20 +340,21 @@ The default is 1,024, and a caller raises it to 8,192 at most. The limits are th
 standard's: RFC 9110 bounds no field value, and RFC 6838 only a name. A longer text takes a parser
 of one's own.
 
-A `*MediaTypeConstraintError` holds the figure the text was held to as `Bound`: the `MinLength` or
-the `MaxLength` in code points, and -1 for `AllowParameters`, `Types` and `Suffixes`, which have
-none. A caller who sets its own `MaxLength` tells by it which setting refused a text. A
-`*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a `MediaTypeParserError`, an
-interface that these two types alone implement: `errors.As` finds either by it, and a type switch
-over one has a `default`, since a later version may add a kind.
+A `*MediaTypeConstraintError` holds the figure the text was held to as `Bound`, an `int64`: the
+`MinLength` or the `MaxLength` in code points, and -1 for `AllowParameters`, `Types` and
+`Suffixes`, which have none. A caller who sets its own `MaxLength` tells by it which setting refused
+a text. A `*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a
+`MediaTypeParserError`, an interface that these two types alone implement: `errors.As` finds either
+by it, and a type switch over one has a `default`, since a later version may add a kind. The
+interface keeps its name of 1.0.0, and is the refusal of a write as of a read.
 
 A text that is a media type is then judged by `AllowParameters`, `Types` and `Suffixes` in that
 order, and the first it breaks is the refusal, a `*MediaTypeConstraintError` whose `Constraint` is
 that option's name:
 
 ```go
-parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
-	MaxLength:       new(256),
+format, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+	MaxLength:       new(int64(256)),
 	AllowParameters: new(false),
 	Types:           []string{"application"},
 	Suffixes:        []string{"json"},
@@ -252,7 +364,7 @@ if err != nil {
 }
 texts := []string{"application/ld+json", "application/json;a=b", "text/json", "application/xml"}
 for _, text := range texts {
-	_, err := parser.Parse(text)
+	_, err := format.Parse(text)
 	if refusal, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); ok {
 		fmt.Println(text, refusal.Constraint)
 		continue
@@ -268,25 +380,70 @@ for _, text := range texts {
 
 **A refusal by an option holds no media type**, and neither does its message, in any port. The
 error holds nothing of the text, so that logging it, or printing it with `%+v`, shows none. A
-caller who wants the media type reads the text with no option on the media type, and asks
-`Violation` which option it breaks:
+caller who wants the media type, or the text, has a refusal of its own handed them.
+
+### A caller's own refusal
+
+A format made with a `ReadRefusal` or a `WriteRefusal` returns the error that it answers, as it
+is, where a read or a write refuses, and makes none of the library's. Each method is handed what
+was read or written, then the format that refused, then why:
+
+| Method | Reached by | Handed |
+|---|---|---|
+| `ReadRefusal.Syntax(text, from, to, f, reason, index)` | every read of a text that is no media type | the very string the read was given and the range; the index into it, -1 for `NO_SLASH` |
+| `ReadRefusal.Length(text, from, to, f, constraint, count, bound)` | every read of a text outside the lengths | the same, the code points of the range, counted for the call alone, and the bound in force |
+| `ReadRefusal.Constraint(text, from, to, f, constraint, slash, subtypeEnd)` | every read of a media type that `AllowParameters`, `Types` or `Suffixes` refuses | the same, and where the parts stand in the text, as a value function is handed them |
+| `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` and `AppendParts` of a text the read refuses, and `Append` of the zero `MediaType` | the caller's own string, or its range, or the empty text; the index into it |
+| `WriteRefusal.Length(f, constraint, count, bound)` | every write whose text is outside the lengths | no text: the count of the text it would write, and the bound |
+| `WriteRefusal.Constraint(text, f, constraint, slash, subtypeEnd)` | every write of a media type that an option refuses | the text it would write, and where its parts stand in it |
+
+A read of octets hands its refusal the array up to the range's end as a new string, made for the
+call alone, whose every byte is the array's, so that an index into it is one into the array, and a
+short range of a large array copies little. A method is called only where a read or a write refuses:
+never by a quiet read, a check, or a read or a write that succeeds. Each answers an error and never
+a value; a nil error panics. A refusal that is a typed nil pointer in the interface is the caller's,
+and is called as Go calls a method of a nil pointer: the library does not look inside it, and a
+panic in such a method is the caller's. The library's own errors are what a format of a nil
+refusal returns, and a caller that answers some kinds itself makes the library's for the rest,
+`&httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}`, since their fields are exported.
 
 ```go
-parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}})
-_, err := parser.Parse("text/plain")
-fmt.Println(err)
-// A caller who wants the media type that an option refused reads it with no option on it.
-mediaType, _ := httpfield.ParseMediaType("text/plain")
-constraint, broken := parser.Violation(mediaType)
-fmt.Println(mediaType, constraint, broken)
+format, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+	MaxLength: new(int64(16)), Types: []string{"text"}, ReadRefusal: quoting{}})
+for _, text := range []string{"text/html;a", "image/png", "text/html;charset=utf-8"} {
+	_, err := format.Parse(text)
+	fmt.Println(err)
+}
 // Output:
-// httpfield: the type of the media type is none of Types
-// text/plain Types true
+// field "text/html;a": PARAMETER_NAME at 11
+// field "image/png": the type "image" breaks Types
+// field: 23 code points, and MaxLength is 16
 ```
 
-A read of part of a larger text is a read of a slice of it: `ParseMediaType(text[from:to])`. What
-stands before and after the slice changes no answer, the length is the slice's, and an index counts
-from the slice's start.
+`quoting` is the example's own type, whose `Syntax` and `Constraint` quote the caller's text, which
+no error of the library does (`example_test.go`).
+
+### Binding one read and one write
+
+A method value is a function: `f.Parse` is a `func(string) (MediaType, error)`, `f.ParseRange` a
+`func(string, int, int) (MediaType, error)` and `f.Append` a `func([]byte, MediaType) ([]byte,
+error)`, and of a `string` there are `f.ParseString`, `f.ParseStringRange` and `f.AppendString`. A
+format has one read of each of those shapes and one write for each type, so a caller that binds a
+field's type finds them by signature. A caller's own type binds through a value function closed
+over when the binding is made, and `AppendParts`. The test `tie/tie_test.go` binds so.
+
+### From 1.0.0
+
+| 1.0.0 | Now |
+|---|---|
+| `ParseMediaType(text)` | `StandardMediaType.Parse(text)` |
+| `ValidMediaType(text)` | `StandardMediaType.Valid(text)` |
+| `NewMediaTypeParser(MediaTypeParserOptions{MaxLength: new(n)})` | `NewMediaTypeFormat(MediaTypeOptions{MaxLength: new(int64(n))})` |
+| `MediaTypeParser`, `parser.Parse`, `parser.Valid` | `*MediaTypeFormat`, `f.Parse`, `f.Valid` |
+| `MediaTypeParserOptions` | `MediaTypeOptions` |
+| `parser.Violation(mediaType)` | `f.Writable(mediaType)`, or the `*MediaTypeConstraintError` of `f.Append(nil, mediaType)` |
+| the zero `MediaTypeParser`, the parser beside an error | `StandardMediaType`; the format beside an error is nil |
+| `MediaTypeConstraintError.Bound`, an `int` | an `int64` |
 
 ### What `mime` reads
 
@@ -325,11 +482,11 @@ the call alone. The text is read to its end, and the answer is formatted after t
 
 | Call | Text | Time | Allocations |
 |---|---|---:|---|
-| `ParseMediaType` | `text/html`, 9 octets | 47 ns | the 16 B of the text, once |
-| `ParseMediaType` | `application/json`, 16 octets | 60 ns | the 16 B of the text, once |
-| `ParseMediaType` | `text/html; charset=UTF-8`, 24 octets | 155 ns | 64 B, 3 times |
-| `ParseMediaType` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 227 ns | 112 B, twice |
-| `ValidMediaType` | the four above | 21 to 92 ns | none |
+| `StandardMediaType.Parse` | `text/html`, 9 octets | 47 ns | the 16 B of the text, once |
+| `StandardMediaType.Parse` | `application/json`, 16 octets | 60 ns | the 16 B of the text, once |
+| `StandardMediaType.Parse` | `text/html; charset=UTF-8`, 24 octets | 155 ns | 64 B, 3 times |
+| `StandardMediaType.Parse` | `multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"` | 227 ns | 112 B, twice |
+| `StandardMediaType.Valid` | the four above | 21 to 92 ns | none |
 | `Parse` | 1,023 octets of 204 parameters, in name order | 7.4 to 7.7 us | 7,808 B, twice |
 | `Parse` | 1,023 octets of 204 parameters, in random order | 12.6 to 13.0 us | 7,808 B, twice |
 | `Parse` | 1,024 octets of 214 parameters, the names of one and two characters, any order: the dearest at the default | 13.1 to 13.7 us | 7,936 B, twice |
@@ -364,6 +521,13 @@ the parameters, so a text of parameters out of order costs more than the same in
 are 7.4 times 1,024 in order, and 8.7 times in random order, not eight times, since a sort of 1,364
 names takes more than 6.7 times the time of a sort of 204.
 
+What a call allocates is what it answers. A read makes the canonical text once, the parameters
+once, and a string for each value that holds a quote or a backslash. A read of octets with
+parameters copies the range once more, and `ParseMediaTypeValueBytes` hands its function one copy
+of the range. A refusal allocates its error alone, and a caller's refusal that answers a held error
+allocates nothing, but the string of the array to the range's end that a read of octets hands it.
+A quiet read, a check and a write into a buffer that holds it allocate nothing.
+
 A text refused for its length is counted and not scanned. It is not read at all where its octets
 settle the answer: a text of more than four times the maximum in octets, since a code point is at
 most four of them, and a text of fewer octets than the least. A text between is read by the count,
@@ -392,6 +556,16 @@ between the quotes as it is written, and not by the value it reads to: 4,000 cha
 4,000 pairs hold 8,192 octets. Go rounds a block up to its size class, so
 `text/html;charset=utf-8` holds a text of 24 octets and a slice of 32, besides the 56.
 
+## Origin
+
+This port is written from the hub's documents, its
+[`docs/surface.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/surface.md) and
+[`docs/differences.md`](https://github.com/ltr8-io/ltr8-http/blob/main/docs/differences.md), from
+its conformance suite, [`conformance/cases/`](https://github.com/ltr8-io/ltr8-http/tree/main/conformance/cases)
+and the contract in its README, and from the RFC Editor's text of RFC 9110 sections 5.6.2 to 5.6.6
+and 8.3, RFC 6838 sections 4.2 and 4.3, and RFC 6839. No other port is its reference. Like every
+port of the project, it knows nothing of TSON and is useful without it.
+
 ## Requirements
 
 Go 1.26 or later. The package uses the standard library and one module of the ltr8 family,
@@ -409,6 +583,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run 'Goroutines' .  # the tests that share a format, under the race detector
 GOARCH=386 go test ./...         # where an int has 32 bits; it runs on x86 alone
 ```
 

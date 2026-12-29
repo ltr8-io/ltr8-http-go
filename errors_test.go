@@ -40,7 +40,7 @@ func TestMessages(t *testing.T) {
 		// stands in each text but the one that is refused for the type or the "/".
 		for _, larger := range []string{"", "\u00e9/\u00e9;a=b;"} {
 			whole := larger + tc.text
-			_, err := httpfield.ParseMediaType(whole[len(larger):])
+			_, err := httpfield.StandardMediaType.Parse(whole[len(larger):])
 			refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
 			if !ok || refusal.Reason != tc.reason || refusal.Index != tc.index {
 				t.Errorf("%q: %v, want %s at %d", tc.text, err, tc.reason, tc.index)
@@ -61,25 +61,25 @@ func TestMessages(t *testing.T) {
 }
 
 func TestConstraintMessages(t *testing.T) {
-	two, one, no := new(2), new(8), new(false)
+	two, one, no := new(int64(2)), new(int64(8)), new(false)
 	for _, tc := range []struct {
-		options httpfield.MediaTypeParserOptions
+		options httpfield.MediaTypeOptions
 		text    string
 		want    httpfield.MediaTypeConstraint
 		message string
 	}{
-		{httpfield.MediaTypeParserOptions{MinLength: one}, "a/b", httpfield.MediaTypeConstraintMinLength,
+		{httpfield.MediaTypeOptions{MinLength: one}, "a/b", httpfield.MediaTypeConstraintMinLength,
 			"httpfield: the text is shorter than MinLength, which is 8 code points"},
-		{httpfield.MediaTypeParserOptions{MaxLength: two}, "a/b", httpfield.MediaTypeConstraintMaxLength,
+		{httpfield.MediaTypeOptions{MaxLength: two}, "a/b", httpfield.MediaTypeConstraintMaxLength,
 			"httpfield: the text is longer than MaxLength, which is 2 code points"},
-		{httpfield.MediaTypeParserOptions{AllowParameters: no}, "a/b;c=d", httpfield.MediaTypeConstraintAllowParameters,
+		{httpfield.MediaTypeOptions{AllowParameters: no}, "a/b;c=d", httpfield.MediaTypeConstraintAllowParameters,
 			"httpfield: the media type holds a parameter, and AllowParameters is false"},
-		{httpfield.MediaTypeParserOptions{Types: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintTypes,
+		{httpfield.MediaTypeOptions{Types: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintTypes,
 			"httpfield: the type of the media type is none of Types"},
-		{httpfield.MediaTypeParserOptions{Suffixes: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintSuffixes,
+		{httpfield.MediaTypeOptions{Suffixes: []string{"x"}}, "a/b", httpfield.MediaTypeConstraintSuffixes,
 			"httpfield: the subtype of the media type is none of Suffixes, and has none of them as its suffix"},
 	} {
-		parser, err := httpfield.NewMediaTypeParser(tc.options)
+		parser, err := httpfield.NewMediaTypeFormat(tc.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +99,7 @@ func TestErrorsHoldNoText(t *testing.T) {
 		reflect.TypeFor[httpfield.MediaTypeConstraintError]()} {
 		for field := range typ.Fields() {
 			switch field.Type.Kind() {
-			case reflect.Int:
+			case reflect.Int, reflect.Int64:
 			case reflect.String:
 				if field.Type != reflect.TypeFor[httpfield.MediaTypeReason]() &&
 					field.Type != reflect.TypeFor[httpfield.MediaTypeConstraint]() {
@@ -111,7 +111,7 @@ func TestErrorsHoldNoText(t *testing.T) {
 		}
 	}
 	// Printed whole, the refusal by an option shows the option and nothing of the media type.
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"image"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +139,8 @@ func TestNoPathOfARefusalShowsTheText(t *testing.T) {
 	if len(texts) != len(mediaTypeReasons) {
 		t.Fatalf("%d texts for %d reasons", len(texts), len(mediaTypeReasons))
 	}
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
-		MaxLength: new(8192), MinLength: new(2)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+		MaxLength: new(int64(8192)), MinLength: new(int64(2))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestNoPathOfARefusalShowsTheText(t *testing.T) {
 		}
 	}
 	for reason, text := range texts {
-		_, err := httpfield.ParseMediaType(text)
+		_, err := httpfield.StandardMediaType.Parse(text)
 		check(reason+", the function", err)
 		_, err = parser.Parse(text)
 		check(reason+", a parser", err)
@@ -166,17 +166,17 @@ func TestNoPathOfARefusalShowsTheText(t *testing.T) {
 		check(reason+", UnmarshalText", m.UnmarshalText([]byte(text)))
 	}
 	long := secret + "/" + strings.Repeat("\u00e9", 1100)
-	_, err = httpfield.ParseMediaType(long)
+	_, err = httpfield.StandardMediaType.Parse(long)
 	check("past the default", err)
 	var m httpfield.MediaType
 	check("past the default, UnmarshalText", m.UnmarshalText([]byte(long)))
-	short, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(40)})
+	short, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(40))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = short.Parse(secret + "/\u00e9")
 	check("below the least", err)
-	options, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+	options, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
 		Types: []string{"image"}, Suffixes: []string{"json"}, AllowParameters: new(false)})
 	if err != nil {
 		t.Fatal(err)
@@ -189,12 +189,12 @@ func TestNoPathOfARefusalShowsTheText(t *testing.T) {
 
 // A refusal is the pointer of its type, and never wrapped in another.
 func TestErrorsAreFoundByType(t *testing.T) {
-	_, err := httpfield.ParseMediaType("abc")
+	_, err := httpfield.StandardMediaType.Parse("abc")
 	var syntax *httpfield.MediaTypeSyntaxError
 	if !errors.As(err, &syntax) || err != error(syntax) || errors.Unwrap(err) != nil {
 		t.Errorf("a syntax refusal is %T", err)
 	}
-	_, err = httpfield.ParseMediaType(strings.Repeat("a", 1025))
+	_, err = httpfield.StandardMediaType.Parse(strings.Repeat("a", 1025))
 	var constraint *httpfield.MediaTypeConstraintError
 	if !errors.As(err, &constraint) || err != error(constraint) || errors.Unwrap(err) != nil {
 		t.Errorf("a constraint refusal is %T", err)
@@ -217,7 +217,7 @@ func TestTheNamesAreTheSuites(t *testing.T) {
 		t.Errorf("the reasons:\n got %q\nwant %q", got, mediaTypeReasons)
 	}
 	fields := map[string]bool{}
-	for field := range reflect.TypeFor[httpfield.MediaTypeParserOptions]().Fields() {
+	for field := range reflect.TypeFor[httpfield.MediaTypeOptions]().Fields() {
 		fields[field.Name] = true
 	}
 	for _, c := range []httpfield.MediaTypeConstraint{httpfield.MediaTypeConstraintMinLength,
@@ -228,6 +228,9 @@ func TestTheNamesAreTheSuites(t *testing.T) {
 		}
 		delete(fields, string(c))
 	}
+	// The refusals are the two fields that are no option on a text.
+	delete(fields, "ReadRefusal")
+	delete(fields, "WriteRefusal")
 	if len(fields) != 0 {
 		t.Errorf("options that no constraint names: %v", fields)
 	}
@@ -264,12 +267,12 @@ func TestParserErrorAndBound(t *testing.T) {
 		"httpfield: the text is longer than MaxLength, in code points" {
 		t.Errorf("a Bound of -1: %s", got)
 	}
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
-		MinLength: new(5), MaxLength: new(9), AllowParameters: new(false)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+		MinLength: new(int64(5)), MaxLength: new(int64(9)), AllowParameters: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for text, want := range map[string]int{"a/b": 5, "abc/defghi": 9, "a/bcd;e=f": -1} {
+	for text, want := range map[string]int64{"a/b": 5, "abc/defghi": 9, "a/bcd;e=f": -1} {
 		_, err := parser.Parse(text)
 		var pe httpfield.MediaTypeParserError
 		if !errors.As(err, &pe) {

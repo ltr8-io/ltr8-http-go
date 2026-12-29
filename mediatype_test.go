@@ -17,11 +17,37 @@ import (
 
 func mustParse(t testing.TB, text string) httpfield.MediaType {
 	t.Helper()
-	m, err := httpfield.ParseMediaType(text)
+	m, err := httpfield.StandardMediaType.Parse(text)
 	if err != nil {
 		t.Fatalf("%q: %v", text, err)
 	}
 	return m
+}
+
+// constraintOf is the option on the value that a media type breaks, by the write of a format of
+// f's options on the value alone, built again from its accessors with the greatest length: the
+// judgement of a value by the options, which the contract asks of a reader.
+func constraintOf(t testing.TB, f *httpfield.MediaTypeFormat, m httpfield.MediaType) (httpfield.MediaTypeConstraint, bool) {
+	t.Helper()
+	types, _ := f.Types()
+	suffixes, _ := f.Suffixes()
+	judge, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192)),
+		AllowParameters: new(f.AllowParameters()), Types: types, Suffixes: suffixes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = judge.Append(nil, m)
+	if err == nil {
+		if !judge.Writable(m) {
+			t.Fatalf("%q: written, and Writable answers false", m)
+		}
+		return "", false
+	}
+	refusal, ok := err.(*httpfield.MediaTypeConstraintError)
+	if !ok || refusal.Bound != -1 || judge.Writable(m) {
+		t.Fatalf("%q: the write is refused with %v", m, err)
+	}
+	return refusal.Constraint, true
 }
 
 func collect(seq iter.Seq2[string, string]) (names, values []string) {
@@ -136,7 +162,7 @@ func TestSuffix(t *testing.T) {
 		"a/b": {"", false}, "a/ld+json": {"json", true}, "a/a+b+c": {"c", true}, "a/b+": {"", true}, "a/+b": {"", false},
 		"a/b+C": {"c", true}, "a/b++": {"", true}, "a/b+c;d=e+f": {"c", true},
 	} {
-		m, err := httpfield.ParseMediaType(text)
+		m, err := httpfield.StandardMediaType.Parse(text)
 		if text == "a/+b" {
 			if err == nil {
 				t.Errorf("%q is read", text)
@@ -178,13 +204,13 @@ func TestANameOf126LettersAndACharacterBeyondASCII(t *testing.T) {
 		{"a type of three octets that are no character", "\x80\x80\x80/b", httpfield.MediaTypeReasonTypeCharacter, 0},
 		{"a type that is a star and then the octet BF", "*\xbf/b", httpfield.MediaTypeReasonTypeCharacter, 0},
 	} {
-		_, err := httpfield.ParseMediaType(tc.text)
+		_, err := httpfield.StandardMediaType.Parse(tc.text)
 		refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
 		if !ok || refusal.Reason != tc.reason || refusal.Index != tc.index {
 			t.Errorf("%s: %v, want %s at %d", tc.name, err, tc.reason, tc.index)
 		}
 	}
-	if _, err := httpfield.ParseMediaType(letters + "a/" + letters + "a"); err != nil {
+	if _, err := httpfield.StandardMediaType.Parse(letters + "a/" + letters + "a"); err != nil {
 		t.Errorf("names of 127 letters: %v", err)
 	}
 	if !httpfield.ValidMediaTypeName(letters+"a") || httpfield.ValidMediaTypeName(letters+"aa") ||
@@ -193,25 +219,36 @@ func TestANameOf126LettersAndACharacterBeyondASCII(t *testing.T) {
 	}
 	// Each option's list takes a name by the same rule.
 	for _, list := range [][]string{{letters + "\u00e9"}, {letters + "aa"}, {"\xbf"}} {
-		if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: list}); err == nil {
+		if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: list}); err == nil {
 			t.Errorf("Types %q", list)
 		}
 	}
 }
 
-// A read of part of a larger text: what stands before and after the part changes no answer, the
-// length is the part's, and an index counts from the start of the part.
+// A read of part of a larger text: what stands before and after the part changes no answer, and
+// the length is the part's. An index counts from the start of a slice, which is a text of its own,
+// and from the start of the text given to a read of a range or of octets.
 func TestARangeOfALargerText(t *testing.T) {
 	const part = "text/html;a=\"b\";c"
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(20)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(20))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, around := range [][2]string{{"", ""}, {"x", ""}, {"", "yyyy"}, {"\u00e9\xff", "\xbf;"}, {strings.Repeat("z", 2000), strings.Repeat("z", 2000)}} {
 		whole := around[0] + part + around[1]
 		slice := whole[len(around[0]) : len(around[0])+len(part)]
-		if _, err := httpfield.ParseMediaType(slice); !isSyntax(err, httpfield.MediaTypeReasonParameterName, len(part)) {
+		if _, err := httpfield.StandardMediaType.Parse(slice); !isSyntax(err, httpfield.MediaTypeReasonParameterName, len(part)) {
 			t.Errorf("around %q: %v", around, err)
+		}
+		from, to := len(around[0]), len(around[0])+len(part)
+		_, rangeErr := httpfield.StandardMediaType.ParseRange(whole, from, to)
+		_, bytesErr := httpfield.StandardMediaType.ParseBytes([]byte(whole), from, to)
+		if !isSyntax(rangeErr, httpfield.MediaTypeReasonParameterName, to) ||
+			!isSyntax(bytesErr, httpfield.MediaTypeReasonParameterName, to) {
+			t.Errorf("around %q: %v, %v", around, rangeErr, bytesErr)
+		}
+		if m, err := parser.ParseRange(whole, from, to-2); err != nil || m.String() != "text/html;a=b" {
+			t.Errorf("around %q: %q, %v", around, m, err)
 		}
 		okPart := whole[len(around[0]) : len(around[0])+len(part)-2]
 		m, err := parser.Parse(okPart)
@@ -224,7 +261,7 @@ func TestARangeOfALargerText(t *testing.T) {
 		for n, want := range map[int]bool{20: true, 21: false} {
 			text := around[0] + twenty + "dddddd" + around[1]
 			slice := text[len(around[0]) : len(around[0])+n]
-			if got := parser.Valid(slice); got != want {
+			if got := parser.Valid(slice); got != want || parser.ValidRange(text, len(around[0]), len(around[0])+n) != want {
 				t.Errorf("around %q: %d octets: %v", around, n, got)
 			}
 		}
@@ -306,8 +343,8 @@ func TestEqualsDoesNotCompile(t *testing.T) {
 import httpfield "ltr8.io/http"
 
 func main() {
-	a, _ := httpfield.ParseMediaType("a/b")
-	b, _ := httpfield.ParseMediaType("a/b")
+	a, _ := httpfield.StandardMediaType.Parse("a/b")
+	b, _ := httpfield.StandardMediaType.Parse("a/b")
 	println(a == b)
 }
 `,
@@ -316,8 +353,8 @@ func main() {
 import httpfield "ltr8.io/http"
 
 func main() {
-	a, _ := httpfield.ParseMediaType("a/b")
-	b, _ := httpfield.ParseMediaType("a/b")
+	a, _ := httpfield.StandardMediaType.Parse("a/b")
+	b, _ := httpfield.StandardMediaType.Parse("a/b")
 	println(a.Equal(b), map[string]int{a.String(): 1}[b.String()])
 }
 `,
@@ -373,7 +410,7 @@ func distinctNames() []string {
 // far as a text can is read, and refused for the repeat of its last name and of its first. The
 // texts are those of each size of table and one octet more or less, as long as the options admit.
 func TestEveryTierOfTheTable(t *testing.T) {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +471,7 @@ func TestEveryTierOfTheTable(t *testing.T) {
 // piece, is found for the repeat, at each length around the pieces, and a name that differs by a
 // letter is not.
 func TestALongNameThatRepeatsInCapitals(t *testing.T) {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +504,7 @@ func TestALongNameThatRepeatsInCapitals(t *testing.T) {
 // that the scan has accepted, and those are ASCII, one code point each, so no name starts past
 // 8,192 and the table's 16-bit places hold.
 func TestATextOfManyOctetsIsRefusedAtItsFirstCharacterBeyondASCII(t *testing.T) {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}

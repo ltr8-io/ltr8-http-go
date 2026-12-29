@@ -13,9 +13,9 @@ import (
 // runs these. A row of refusals checks the reason and the index of what it times before its clock
 // starts, so that no row times another refusal, and the call alone is in the clock.
 
-func benchParser(b *testing.B, max int) httpfield.MediaTypeParser {
+func benchParser(b *testing.B, max int) *httpfield.MediaTypeFormat {
 	b.Helper()
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(max)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(max))})
 	if err != nil {
 		b.Fatal(err)
 	}

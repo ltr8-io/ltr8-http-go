@@ -17,7 +17,7 @@ type document struct {
 }
 
 func TestJSONOfAField(t *testing.T) {
-	a, _ := httpfield.ParseMediaType("Text/HTML; Charset=UTF-8; Q=\"a b\"")
+	a, _ := httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8; Q=\"a b\"")
 	in := document{Type: a}
 	out, err := json.Marshal(in)
 	if err != nil {
@@ -45,8 +45,8 @@ func TestJSONOfAField(t *testing.T) {
 // A MediaType holds a slice, so it is no key of a map: only its values are held, and a program
 // that makes it a key does not compile, which TestEqualsDoesNotCompile shows of ==.
 func TestJSONOfAMapValue(t *testing.T) {
-	a, _ := httpfield.ParseMediaType("a/b")
-	b, _ := httpfield.ParseMediaType("c/d;e=f")
+	a, _ := httpfield.StandardMediaType.Parse("a/b")
+	b, _ := httpfield.StandardMediaType.Parse("c/d;e=f")
 	out, err := json.Marshal(map[string]httpfield.MediaType{"x": a, "y": b})
 	if err != nil || string(out) != `{"x":"a/b","y":"c/d;e=f"}` {
 		t.Fatalf("%s, %v", out, err)
@@ -71,7 +71,7 @@ func TestJSONOfTheZeroValue(t *testing.T) {
 		t.Errorf("the zero MediaType is written: %v", err)
 	}
 	// With omitzero the zero field is left out, and a pointer that is nil is null.
-	a, _ := httpfield.ParseMediaType("a/b")
+	a, _ := httpfield.StandardMediaType.Parse("a/b")
 	out, err = json.Marshal(struct {
 		Z httpfield.MediaType  `json:"z,omitzero"`
 		P *httpfield.MediaType `json:"p"`
@@ -88,7 +88,7 @@ func TestJSONOfTheZeroValue(t *testing.T) {
 
 // null is no text, so encoding/json does not call UnmarshalText and leaves the field as it was.
 func TestJSONNull(t *testing.T) {
-	a, _ := httpfield.ParseMediaType("a/b")
+	a, _ := httpfield.StandardMediaType.Parse("a/b")
 	v := document{Type: a}
 	if err := json.Unmarshal([]byte(`{"type":null}`), &v); err != nil || !v.Type.Equal(a) {
 		t.Errorf("%v, %v", v.Type, err)
@@ -100,7 +100,7 @@ func TestJSONNull(t *testing.T) {
 }
 
 func TestUnmarshalTextRefusalsLeaveTheReceiver(t *testing.T) {
-	a, _ := httpfield.ParseMediaType("a/b;c=d")
+	a, _ := httpfield.StandardMediaType.Parse("a/b;c=d")
 	for _, tc := range []struct {
 		text   string
 		syntax bool
@@ -135,7 +135,7 @@ func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 	for len(text) < 1024 {
 		text += "v"
 	}
-	mt, err := httpfield.ParseMediaType(text)
+	mt, err := httpfield.StandardMediaType.Parse(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +158,11 @@ func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 		}
 	}
 
-	// A media type of 2,000 octets is read by a parser that raises the limit, written, refused by
-	// UnmarshalText, and read again from a string field by the same parser.
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	// A media type of 2,000 octets is read by a format that raises the limit and written by
+	// json.Marshal, as at 1.0.0: MarshalText is the value's own text, held to no length. It is
+	// refused by UnmarshalText, StandardMediaType's read, and read again from a string field by the
+	// same format.
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +176,16 @@ func TestUnmarshalTextReadsToTheDefault(t *testing.T) {
 	}
 	out, err = json.Marshal(big)
 	if err != nil || string(out) != `"`+wide+`"` {
-		t.Fatalf("%v", err)
+		t.Fatalf("the long media type is not written: %s, %v", out, err)
+	}
+	if text, err := big.MarshalText(); err != nil || string(text) != wide {
+		t.Errorf("MarshalText: %q, %v", text, err)
+	}
+	if written, err := parser.Append(nil, big); err != nil || string(written) != wide {
+		t.Errorf("the format's Append: %q, %v", written, err)
+	}
+	if _, err := httpfield.StandardMediaType.Append(nil, big); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
+		t.Errorf("StandardMediaType's Append: %v", err)
 	}
 	var field httpfield.MediaType
 	err = json.Unmarshal(out, &field)
@@ -259,7 +270,7 @@ func TestJSONOfWhatIsNoUnicode(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"T":"a/b"}`), &field); err != nil {
 		t.Fatal(err)
 	}
-	parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(3)})
+	parser, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(3))})
 	if _, err := parser.Parse(field.T); err != nil {
 		t.Error(err)
 	}

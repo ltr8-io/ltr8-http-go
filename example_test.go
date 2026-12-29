@@ -12,7 +12,7 @@ import (
 )
 
 func Example() {
-	mediaType, err := httpfield.ParseMediaType(`Application/LD+JSON; Profile="https://example.com/p"; Charset=UTF-8`)
+	mediaType, err := httpfield.StandardMediaType.Parse(`Application/LD+JSON; Profile="https://example.com/p"; Charset=UTF-8`)
 	if err != nil {
 		panic(err)
 	}
@@ -34,12 +34,12 @@ func Example() {
 	// profile=https://example.com/p
 }
 
-func ExampleParseMediaType() {
-	_, err := httpfield.ParseMediaType("text/html;charset")
+func ExampleMediaTypeFormat_Parse() {
+	_, err := httpfield.StandardMediaType.Parse("text/html;charset")
 	if refusal, ok := errors.AsType[*httpfield.MediaTypeSyntaxError](err); ok {
 		fmt.Println(refusal.Reason, refusal.Index)
 	}
-	_, err = httpfield.ParseMediaType("text/" + strings.Repeat("a", 1024))
+	_, err = httpfield.StandardMediaType.Parse("text/" + strings.Repeat("a", 1024))
 	fmt.Println(err)
 	// Output:
 	// PARAMETER_NAME 17
@@ -47,16 +47,16 @@ func ExampleParseMediaType() {
 }
 
 func ExampleMediaType_Equal() {
-	a, _ := httpfield.ParseMediaType("Text/HTML; Charset=UTF-8")
-	b, _ := httpfield.ParseMediaType(`text/html;charset="utf-8";`)
+	a, _ := httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8")
+	b, _ := httpfield.StandardMediaType.Parse(`text/html;charset="utf-8";`)
 	fmt.Println(a.Equal(b), a.String() == b.String())
 	// Output:
 	// true true
 }
 
-func ExampleNewMediaTypeParser() {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
-		MaxLength:       new(256),
+func ExampleNewMediaTypeFormat() {
+	format, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+		MaxLength:       new(int64(256)),
 		AllowParameters: new(false),
 		Types:           []string{"application"},
 		Suffixes:        []string{"json"},
@@ -66,7 +66,7 @@ func ExampleNewMediaTypeParser() {
 	}
 	texts := []string{"application/ld+json", "application/json;a=b", "text/json", "application/xml"}
 	for _, text := range texts {
-		_, err := parser.Parse(text)
+		_, err := format.Parse(text)
 		if refusal, ok := errors.AsType[*httpfield.MediaTypeConstraintError](err); ok {
 			fmt.Println(text, refusal.Constraint)
 			continue
@@ -80,17 +80,70 @@ func ExampleNewMediaTypeParser() {
 	// application/xml Suffixes
 }
 
-func ExampleMediaTypeParser_Violation() {
-	parser, _ := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}})
-	_, err := parser.Parse("text/plain")
+func ExampleMediaTypeFormat_ParseRange() {
+	field := "Content-Type: text/html;charset"
+	_, err := httpfield.StandardMediaType.ParseRange(field, 14, len(field))
 	fmt.Println(err)
-	// A caller who wants the media type that an option refused reads it with no option on it.
-	mediaType, _ := httpfield.ParseMediaType("text/plain")
-	constraint, broken := parser.Violation(mediaType)
-	fmt.Println(mediaType, constraint, broken)
+	mediaType, ok := httpfield.StandardMediaType.TryParseBytes([]byte(field), 14, 23)
+	fmt.Println(mediaType, ok)
 	// Output:
-	// httpfield: the type of the media type is none of Types
-	// text/plain Types true
+	// httpfield: not a media type: a parameter that is not a name followed by "=", at byte 31
+	// text/html true
+}
+
+func ExampleMediaTypeFormat_Append() {
+	mediaType, _ := httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8; A=\"b c\"")
+	dst, err := httpfield.StandardMediaType.Append([]byte("Content-Type: "), mediaType)
+	fmt.Println(string(dst), err)
+	images, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"image"}})
+	dst, err = images.Append(nil, mediaType)
+	fmt.Println(len(dst), err)
+	// Output:
+	// Content-Type: text/html;a="b c";charset=utf-8 <nil>
+	// 0 httpfield: the type of the media type is none of Types
+}
+
+// A caller's own value of a media type, made of where its parts stand, with no MediaType made.
+func ExampleParseMediaTypeValue() {
+	isJSON := func(text string, from, to, slash, subtypeEnd int) bool {
+		return strings.HasSuffix(strings.ToLower(text[slash+1:subtypeEnd]), "json")
+	}
+	json, err := httpfield.ParseMediaTypeValue(httpfield.StandardMediaType, "application/LD+JSON; a=b", isJSON)
+	fmt.Println(json, err)
+	// Output:
+	// true <nil>
+}
+
+// quoting is a caller's own refusal of a read, which quotes the caller's own text, as no error of
+// the library does.
+type quoting struct{}
+
+func (quoting) Syntax(text string, from, to int, f *httpfield.MediaTypeFormat, r httpfield.MediaTypeReason,
+	i int) error {
+	return fmt.Errorf("field %q: %s at %d", text[from:to], r, i)
+}
+
+func (quoting) Length(text string, from, to int, f *httpfield.MediaTypeFormat, c httpfield.MediaTypeConstraint,
+	count, bound int64) error {
+	return fmt.Errorf("field: %d code points, and %s is %d", count, c, bound)
+}
+
+func (quoting) Constraint(text string, from, to int, f *httpfield.MediaTypeFormat, c httpfield.MediaTypeConstraint,
+	slash, subtypeEnd int) error {
+	return fmt.Errorf("field %q: the type %q breaks %s", text[from:to], text[from:slash], c)
+}
+
+func ExampleMediaTypeReadRefusal() {
+	format, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
+		MaxLength: new(int64(16)), Types: []string{"text"}, ReadRefusal: quoting{}})
+	for _, text := range []string{"text/html;a", "image/png", "text/html;charset=utf-8"} {
+		_, err := format.Parse(text)
+		fmt.Println(err)
+	}
+	// Output:
+	// field "text/html;a": PARAMETER_NAME at 11
+	// field "image/png": the type "image" breaks Types
+	// field: 23 code points, and MaxLength is 16
 }
 
 func ExampleValidMediaTypeName() {

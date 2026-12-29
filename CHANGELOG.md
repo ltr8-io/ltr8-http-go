@@ -3,6 +3,63 @@
 What each version of `ltr8.io/http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
+## Unreleased
+
+The parser becomes a format, which reads and writes a media type under one set of options, for
+ltr8-io/ltr8-io-standards#99, by the family's rule of a format. Against 1.0.0 it removes released
+names; each break is listed here.
+
+What a caller of 1.0.0 loses:
+
+- `ParseMediaType` and `ValidMediaType`; `NewMediaTypeParser`, `MediaTypeParser` with its `Parse`,
+  `Valid` and `Violation`, and `MediaTypeParserOptions`.
+
+What it gains:
+
+- `MediaTypeFormat`, used as a `*MediaTypeFormat`: one immutable value that reads a media type and
+  writes one, made by `NewMediaTypeFormat` from `MediaTypeOptions`: `MinLength` and `MaxLength`,
+  each an `*int64`, `AllowParameters`, `Types`, `Suffixes`, and `ReadRefusal` and `WriteRefusal`.
+  `StandardMediaType` is the format of no option. `MinLength()`, `MaxLength()`,
+  `AllowParameters()`, `Types()` and `Suffixes()` answer what holds in a format, the defaults among
+  it.
+- Its reads, each of a `string`, a range of one and a range of a `[]byte`: `Parse`, `ParseRange`
+  and `ParseBytes`; `TryParse` and its two, which answer `false` and make no error where the read
+  refuses; `ParseString` and its two, which answer the text as given, judged as `Parse` judges it,
+  and `TryParseString` and its two; and `Valid`, `ValidRange` and `ValidBytes`. An index of a range
+  counts from the start of the text given. A read of octets judges them where they are.
+- `ParseMediaTypeValue`, `ParseMediaTypeValueRange` and `ParseMediaTypeValueBytes`, and a
+  `TryParseMediaTypeValue` of each, of the type `MediaTypeValue`: a caller's own value made of the
+  text and where the parts of the media type stand in it, called only once the text and the
+  options are judged.
+- Its writes, which append to a `[]byte`: `Append` of a media type, `AppendParts` of the parts a
+  value function is handed, and `AppendString` of a text, with `Writable`, `WritableParts` and
+  `WritableString`. What a format writes its read reads back as an equal media type, and what its
+  read would refuse of the text it would write the write refuses alike; a length bound is the one
+  exception. A refused write answers the destination as it was. A refusal of `AppendParts` is the
+  read's of its range: the library's own error counts its index from the start of the text, and a
+  caller's refusal is handed the range's text, with its index from that text's start.
+- `MediaTypeReadRefusal` and `MediaTypeWriteRefusal`, interfaces whose methods make the error a
+  refused read or write returns, each handed the format: a read's `Syntax`, `Length` and
+  `Constraint` the very string the read was given and its range, `Length` the count in code points
+  and the bound, and `Constraint` where the parts stand; a write's `Syntax` and `Constraint` the
+  text written, and `Length` no text. A nil one is the library's errors. A refusal that answers a
+  nil error panics.
+
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table, From 1.0.0, gives the one
+  for each. `new(8192)` of an option becomes `new(int64(8192))`. The format beside an error of
+  `NewMediaTypeFormat` is nil, where the `MediaTypeParser` beside one was the zero one, which read
+  as no option does.
+- `Violation` has no successor of its own: `f.Writable(m)` answers whether the options admit a media
+  type, and the `*MediaTypeConstraintError` of `f.Append(nil, m)` names the option it breaks.
+- `MediaTypeConstraintError.Bound` is an `int64`, and was an `int`.
+
+No answer of a read changed: every text is read or refused as 1.0.0 read or refused it, for the
+same reason at the same index. `MarshalText`, `String` and `UnmarshalText` answer as at 1.0.0:
+`MarshalText` is the value's own text, held to no length, and `UnmarshalText` reads as
+`StandardMediaType` does.
+
 ## 1.0.0 - 2026-12-17
 
 - Added: the first release, of the media type for Go (`Refs ltr8-io/ltr8-http#18`). The package

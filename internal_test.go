@@ -58,7 +58,9 @@ func TestTheTablesAreNotInlined(t *testing.T) {
 				t.Errorf("the compiler says %q", bad)
 			}
 		}
-		if !strings.Contains(text, "cannot inline "+name+": marked go:noinline") {
+		// Each is generic, and each instance is marked: of a string and of the octets of a []byte.
+		if !strings.Contains(text, "cannot inline "+name+"[go.shape.string]: marked go:noinline") ||
+			!strings.Contains(text, "cannot inline "+name+"[go.shape.[]uint8]: marked go:noinline") {
 			t.Errorf("the compiler does not say that %s is marked go:noinline", name)
 		}
 	}

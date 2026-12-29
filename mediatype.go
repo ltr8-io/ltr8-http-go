@@ -5,8 +5,6 @@ import (
 	"iter"
 	"slices"
 	"strings"
-
-	"ltr8.io/unicode-units"
 )
 
 // A param is one parameter of a media type. Its name and its value are parts of the media type's
@@ -15,7 +13,7 @@ import (
 type param struct{ name, value string }
 
 // A MediaType is a media type as RFC 9110 section 8.3.1 and RFC 6838 write it: a type, a subtype
-// and parameters, read from a text by [ParseMediaType] or a [MediaTypeParser] and by nothing else.
+// and parameters, read from a text by a [MediaTypeFormat] and by nothing else.
 // A value never changes, and holds nothing of the text it was read from: it is made again, so a
 // value read from part of a larger text keeps no part of that text in memory.
 //
@@ -90,8 +88,11 @@ func (m MediaType) Equal(other MediaType) bool { return m.text == other.text }
 func (m MediaType) String() string { return m.text }
 
 // MarshalText gives the canonical text, as [MediaType.String] does, so that encoding/json writes
-// a MediaType as a string. It refuses the zero MediaType, which is no media type, and a JSON field
-// that may hold none is `omitzero`.
+// a MediaType as a string. It is the value's own text: it takes no format, is held to no length,
+// and so writes a media type that a format with a raised MaxLength read, as 1.0.0 wrote it. It
+// refuses the zero MediaType, which is no media type, as 1.0.0 did, and a JSON field that may hold
+// none is `omitzero`. A media type is written under a format's options by that format's
+// [MediaTypeFormat.Append].
 func (m MediaType) MarshalText() ([]byte, error) {
 	if m.text == "" {
 		return nil, errors.New("httpfield: the zero MediaType is no media type")
@@ -99,23 +100,21 @@ func (m MediaType) MarshalText() ([]byte, error) {
 	return []byte(m.text), nil
 }
 
-// UnmarshalText reads text exactly as [ParseMediaType] does, to the default length of 1,024 code
-// points.
-// A refusal is a [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was.
-// The length is judged before any octet is copied, and read no further than the count needs. m
-// keeps nothing of text.
+// UnmarshalText is the read of [StandardMediaType], ParseBytes(text, 0, len(text)): it reads text
+// as that format does, to the default length of 1,024 code points. A refusal is a
+// [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. The length is
+// judged before any octet is copied, and read no further than the count needs. m keeps nothing of
+// text.
 //
-// A media type of more than 1,024 code points, which a [MediaTypeParser] with a raised MaxLength
-// reads, is written by [MediaType.MarshalText] and refused by UnmarshalText: a length past the
+// A media type of more than 1,024 code points, which a format with a raised MaxLength reads, is
+// written by [MediaType.MarshalText] and refused by UnmarshalText, as at 1.0.0: a length past the
 // default is a developer's explicit choice, and decoding a stranger's text makes none. A field that
-// may hold one is a string, which that parser reads. encoding/json turns a lone surrogate, and an
-// octet that is no UTF-8, into U+FFFD before it calls UnmarshalText, and no media type holds that
-// character, so the read refuses it.
+// may hold one is a string, which that format reads.
+//
+// encoding/json turns a lone surrogate, and an octet that is no UTF-8, into U+FFFD before it calls
+// UnmarshalText, and no media type holds that character, so the read refuses it.
 func (m *MediaType) UnmarshalText(text []byte) error {
-	if units.LongerThanCodePointsBytes(text, defaultMaxLength) {
-		return &MediaTypeConstraintError{Constraint: MediaTypeConstraintMaxLength, Bound: defaultMaxLength}
-	}
-	read, err := plain.Parse(string(text))
+	read, err := StandardMediaType.ParseBytes(text, 0, len(text))
 	if err != nil {
 		return err
 	}
@@ -123,8 +122,8 @@ func (m *MediaType) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// compareFolded orders two strings by their bytes with the ASCII capitals taken as lower case.
-func compareFolded(a, b string) int {
+// compareFolded orders two names by their bytes with the ASCII capitals taken as lower case.
+func compareFolded[A, B text](a A, b B) int {
 	for i := 0; i < len(a) && i < len(b); i++ {
 		if x, y := fold(a[i]), fold(b[i]); x != y {
 			return int(x) - int(y)
@@ -133,7 +132,7 @@ func compareFolded(a, b string) int {
 	return len(a) - len(b)
 }
 
-func writeFolded(b *strings.Builder, s string) {
+func writeFolded[T text](b *strings.Builder, s T) {
 	for i := 0; i < len(s); i++ {
 		b.WriteByte(fold(s[i]))
 	}
@@ -177,18 +176,28 @@ func isToken(s string) bool {
 
 // build makes the value of a text that scan has passed, whose shape it is given. It allocates the
 // canonical text once, the slice of parameters once where there is one, and a string of its own for
-// each value that holds a quote or a backslash.
-func build(text string, sh shape) MediaType {
+// each value that holds a quote or a backslash. Octets of no parameter are read where they are;
+// octets with parameters are copied once to a string, whose slices the parameters are read as.
+func build[T text](text T, sh shape) MediaType {
+	if sh.parameters > 0 {
+		return buildParameters(stringOf(text), sh)
+	}
+	var b strings.Builder
+	b.Grow(sh.canonical)
+	writeFolded(&b, text[:sh.slash])
+	b.WriteByte('/')
+	writeFolded(&b, text[sh.slash+1:sh.subEnd])
+	return MediaType{text: b.String(), slash: sh.slash, subEnd: sh.subEnd}
+}
+
+// buildParameters is build of a text that holds a parameter.
+func buildParameters(text string, sh shape) MediaType {
 	var b strings.Builder
 	b.Grow(sh.canonical)
 	writeFolded(&b, text[:sh.slash])
 	b.WriteByte('/')
 	writeFolded(&b, text[sh.slash+1:sh.subEnd])
 	m := MediaType{slash: sh.slash, subEnd: sh.subEnd}
-	if sh.parameters == 0 {
-		m.text = b.String()
-		return m
-	}
 
 	// The parameters again, now that they are known to be well formed: each name, and each value as
 	// written, quotes and all.

@@ -122,3 +122,39 @@ func TestEveryTestThatClaudeMdNamesExists(t *testing.T) {
 
 // unnamed are the tests that hold no invariant of their own: the reader's, and this one.
 var unnamed = []string{"TestTextValues", "TestEveryTestThatClaudeMdNamesExists"}
+
+// No port is the reference: the README's Origin names the hub's documents, its suite and the
+// standards the port is written from, and no document of the port, nor a comment of its code, names
+// another port as one it is written from or against.
+func TestTheDocumentsNameNoOtherPort(t *testing.T) {
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, origin, ok := strings.Cut(string(readme), "\n## Origin\n")
+	origin, _, _ = strings.Cut(origin, "\n## ")
+	if !ok {
+		t.Fatal("the README has no Origin")
+	}
+	for _, want := range []string{"docs/surface.md", "docs/differences.md", "conformance/cases/", "RFC 9110",
+		"RFC 6838", "RFC 6839"} {
+		if !strings.Contains(origin, want) {
+			t.Errorf("the README's Origin does not name %s", want)
+		}
+	}
+	other := regexp.MustCompile(`\b(Java|TypeScript|Python|Rust)\b`)
+	for _, path := range files(t) {
+		if !strings.HasSuffix(path, ".md") && !(strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go")) {
+			continue
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, line := range strings.Split(string(raw), "\n") {
+			if m := other.FindString(line); m != "" {
+				t.Errorf("%s:%d names the %s port", path, n+1, m)
+			}
+		}
+	}
+}

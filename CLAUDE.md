@@ -2,13 +2,14 @@
 
 A Go package, `httpfield`, that reads the media type of RFC 9110 section 8.3.1 with the names of
 RFC 6838 section 4.2 and the structured syntax suffix of RFC 6839, strictly, writes one canonical
-text for it, and holds a read to a length and to options.
+text for it, and holds a read and a write to a length and to options.
 
-`scan.go` judges a text by the contract's order and answers a reason and an index, and allocates
-nothing. `mediatype.go` holds the `MediaType` and `build`, which makes one of a text that `scan`
-passed. `parser.go` holds the options, the `MediaTypeParser` and the reads, and `errors.go` the
-refusals. Its one dependency is `ltr8.io/unicode-units`, which counts a text's code points against a
-limit and judges a name's length; a text is a `string`, and the package never hands a read to the
+`scan.go` judges a text by the contract's order, over a `string` or a `[]byte` alike, and answers a
+reason and an index, and allocates nothing. `mediatype.go` holds the `MediaType` and `build`, which
+makes one of a text that `scan` passed. `format.go` holds the options, the `MediaTypeFormat`, its
+reads and writes, and the two refusal interfaces, and `errors.go` the library's errors. Its one
+dependency is `ltr8.io/unicode-units`, which counts a text's code points against a limit and judges
+a name's length; a text is a `string` or a `[]byte`, and the package never hands a read to the
 host's. `mime.ParseMediaType` takes texts that the RFCs refuse, and refuses some that they allow
 (`README.md`, What `mime` reads).
 
@@ -53,6 +54,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run 'Goroutines' .  # the tests that share a format, under the race detector
 GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
 ```
 
@@ -128,8 +130,9 @@ port of the project is ready, and with a patch when it is ready itself.
   comment is held by `TestLinesAreWithin100Columns`.
 - The least is public (`TestThePublicSurface`): a function can be added after 1.0.0 and not
   removed.
-- A refusal of a read is a `MediaTypeParserError`, which only the two error types implement, and a
-  length refusal holds its figure as `Bound`, -1 for the other options (`TestParserErrorAndBound`).
+- A refusal of a read or a write is a `MediaTypeParserError`, which only the two error types
+  implement, and a length refusal holds its figure as `Bound`, an `int64`, -1 for the other options
+  (`TestParserErrorAndBound`).
 
 ## Invariants
 
@@ -142,7 +145,12 @@ Each is easy to break silently; the test that holds it is named.
   README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is not there fails, and
   `hubDirectory` never skips (`TestAMissingSuiteFails`); what is skipped is what a declaration
   marks (`TestWhatIsSkippedIsWhatIsDeclared`). `suite_test.go` reads a hub's suite and knows
-  nothing of media types, so that another port copies it.
+  nothing of media types, so that another port copies it. Every case is asked of every read of
+  `StandardMediaType`, where it has no option, and of a format of its options: of the text, of a
+  range of a larger text, whose index counts from the larger text's start, and of a range of
+  octets, by each read, its quiet form, the value function and the check, and of the text as given
+  and its write; a case read is written by `Append` of the format of the greatest length, of the
+  case's format, and by `String` and `MarshalText`.
 - **The reader fails what is wrong**: a planted wrong answer of each member a case can state, the
   first, a middle and the last parameter among them, and each fault of the suite's shape, fail it
   through the function that runs the suite (`TestAPlantedWrongAnswerFailsTheReader`,
@@ -177,13 +185,35 @@ Each is easy to break silently; the test that holds it is named.
   that a caller sets (`TestAZeroIsSet`). A length is of code points at the limit and one either
   side, for characters of one to four octets and each kind of ill-formed subpart, counted by a
   second reading written from Table 3-7 (`TestALengthIsOfCodePointsAtTheLimitAndOneEitherSide`).
-- **Options that admit nothing make no parser**, each message compared whole and each rule broken
-  alone. The parser beside the error is the zero one, whatever options came before the refused
-  one, and it reads as `NewMediaTypeParser` of no option does (`TestOptions`, `TestZeroValues`,
-  `TestTheParserBesideARefusalIsTheZeroOne`). A parser keeps none of the caller's pointers or
-  lists, nor the octets of a name (`TestNothingOfTheCallerIsKept`,
-  `TestAChangeUnderANameOfTheCallerChangesNothing`). What the options admit is in
+- **Options that admit nothing make no format**, each message compared whole and each rule broken
+  alone. The `*MediaTypeFormat` beside the error is nil, whatever options came before the refused
+  one (`TestOptions`, `TestTheFormatBesideARefusalIsNil`). The format of no option reads as
+  `StandardMediaType` does, and the zero `MediaTypeFormat` panics in every method, with a message
+  that is compared (`TestZeroValues`). A format keeps none of the caller's pointers or lists, nor
+  the octets of a name (`TestNothingOfTheCallerIsKept`,
+  `TestAChangeUnderANameOfTheCallerChangesNothing`), and one made again from its accessors reads
+  and writes as it does (`TestTheAccessorsAnswerWhatHolds`). What the options admit is in
   `TestWhatTheOptionsAdmit`.
+- **A caller's refusal is handed what the README says, and its error is returned unwrapped**: a
+  read's the very string it was given, the same memory, and the range, an index and the parts from
+  the text's start, and a length's count and bound; a write's the text it would write, no text for
+  a length (`TestACallersRefusalIsHandedWhatItSays`, `TestARefusalIsHandedTheVeryText`). The
+  library's own errors hold the same (`TestTheLibrarysRefusals`). No quiet read, check or
+  successful call calls one (`TestTheQuietReadsCallNoRefusal`), and one that answers nil panics
+  (`TestARefusalThatAnswersNilPanics`). Each refusal has the three methods
+  (`TestTheRefusalsMethods`).
+- **The write rule**: what a format writes its read reads back as an equal media type, and what its
+  read would refuse of the text the write would make the write refuses alike, by random options
+  and texts; a length bound is the one exception (`TestTheWriteRule`). A refused write leaves the
+  destination as it was to its capacity (`TestARefusedWriteWritesNothing`). The parts a value
+  function is handed are those `AppendParts` writes, and parts that no read hands panic
+  (`TestTheWriteByParts`). A write by parts of a range refuses as the read of the range does: the
+  library's own error counts its index from the text's start, and a caller's refusal is handed the
+  range's text and an index from its start (`TestAWriteByPartsRefusesAsTheReadOfItsRange`); a
+  value function is called once and never for a refusal
+  (`TestTheValueFunction`). A format is shared by goroutines (`TestAFormatIsSharedByGoroutines`).
+- **One read and one write of each shape for each type**, found by signature (`tie/tie_test.go`,
+  `TestNoTwoReadsShareAShape`).
 - **A name that repeats is found in one step a name**, by a table on the stack that is sized for the
   text, and not by comparing each name with every other. Its hash is `hash/maphash` with a seed made
   when the program starts, over the name folded to lower case in a buffer on the stack, so that
@@ -199,9 +229,11 @@ Each is easy to break silently; the test that holds it is named.
   `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
   the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not compile
   (`TestEqualsDoesNotCompile`).
-- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**: the canonical text; an error
-  for the zero value; a read to the default length, 1,024, judged before the octets are copied, so
-  that a media type of a raised limit is written and refused, and its field is a string; the
+- **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**, as at 1.0.0: `MarshalText`
+  the value's own text, the canonical text held to no length, and the zero value refused with
+  1.0.0's error; `UnmarshalText` `StandardMediaType`'s read, to the default length, 1,024, judged
+  before the octets are copied, so that a media type of a raised limit is written and refused when
+  read, and its field is a string; the
   receiver left as it was by a refusal; nothing kept of the octets; and U+FFFD, which
   `encoding/json` makes of a lone surrogate or an octet that is no UTF-8, refused
   (`TestJSONOfAField`, `TestJSONOfAMapValue`, `TestJSONOfTheZeroValue`, `TestJSONNull`,
@@ -216,7 +248,11 @@ Each is easy to break silently; the test that holds it is named.
   refused for any reason, any option or any length (`TestNoReadAllocatesWhereItNeedNot`,
   `TestValidOfARefusalAllocatesNothing`); a read makes the canonical text once, the parameters once
   and a string for each value that holds a quote or a backslash, and a refusal its error alone
-  (`TestNoReadAllocatesWhereItNeedNot`, `TestTheBytesThatAReadMakes`). The length that the scan
+  (`TestNoReadAllocatesWhereItNeedNot`, `TestTheBytesThatAReadMakes`). A read of octets with
+  parameters copies them once more, and a value function of octets is handed one copy. A write
+  into a buffer that holds it, a quiet read and a check allocate nothing, and a refusal through a
+  caller's refusal that answers a held error allocates nothing
+  (`TestNoReadAllocatesWhereItNeedNot`). The length that the scan
   finds for the canonical text is the length that `build` writes, for random texts and for each
   quoted value that adds or drops a quote or a backslash
   (`TestTheScanFindsTheLengthOfTheCanonicalText`, `TestTheScanFindsTheLengthOfAQuotedValue`).
@@ -236,8 +272,22 @@ Each is easy to break silently; the test that holds it is named.
 - **`Parameter` finds a name without ASCII case and by no other folding** (the Kelvin sign is no
   `k`), and **`Suffix` is the text after the last `+`**, empty where the subtype ends in one
   (`TestParameterByName`, `TestSuffix`).
-- **A read of part of a larger text** answers as the part alone does, with its length and an index
-  from its start (`TestARangeOfALargerText`).
+- **A read of part of a larger text** answers as the part alone does, with its length; a read of a
+  slice counts an index from the slice's start, and a read of a range from the text's
+  (`TestARangeOfALargerText`, `TestHub`). An index is exact in bytes after a character beyond U+FFFF
+  and after octets that are no UTF-8 (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
+- **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
+  `MediaType`, texts that are no UTF-8 and a typed nil as a refusal are refused or written as the
+  README says, and none panics but in a method of the typed nil, which is the caller's and is called
+  as Go calls one (`TestWhatACallerHandsIsNotTrusted`); a read of octets keeps no
+  reference into them, a write changes nothing of `dst` below its length, and a refused write
+  answers `dst` itself (`TestNothingOfTheCallersIsKeptOrChanged`).
+- **A range is checked against the text's length, in one place, `ranged`**, before any octet is
+  read: a `[]byte` slice expression checks its end against the capacity, so a range past
+  `len(text)` and within `cap(text)` would read octets the caller never passed. Every read of a
+  range, of a `string` and of a `[]byte`, panics there with the library's message, and so does a
+  range out of order or below 0 (`TestARangePastTheLengthPanics`, of a text whose spare capacity
+  holds a media type).
 - **What the README says of `mime.ParseMediaType` is run**, each claim by a test, and the counts
   over the suite are asserted (`TestWhatMimeTakesThatWeRefuse`, `TestWhatMimeRefusesThatWeTake`,
   `TestWhatMimeReadsOtherwise`, `TestHowMimeAnswersTheSuite`).
@@ -247,3 +297,5 @@ Each is easy to break silently; the test that holds it is named.
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
+- **No port is the reference**: the README's Origin names the hub's documents, its suite and the
+  RFCs, and no document or code of the port names another port (`TestTheDocumentsNameNoOtherPort`).

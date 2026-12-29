@@ -1,6 +1,7 @@
 package httpfield_test
 
 import (
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
@@ -16,6 +17,51 @@ var (
 	sinkInt       int
 )
 
+var (
+	htmlOctets    = []byte("text/html")
+	charsetOctets = []byte("Text/HTML;charset=utf-8")
+	buffer        = make([]byte, 0, 64)
+	slashOf       = func(_ string, _, _, slash, _ int) int { return slash }
+	errHeld       = errors.New("held")
+	// heldRefusal refuses with an error made before, so that what is counted is the library's.
+	heldRefusal = func() *httpfield.MediaTypeFormat {
+		f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"text"}, MaxLength: new(int64(20)),
+			ReadRefusal: heldErrors{}, WriteRefusal: heldWrite{}})
+		if err != nil {
+			panic(err)
+		}
+		return f
+	}()
+)
+
+type heldErrors struct{}
+
+func (heldErrors) Syntax(string, int, int, *httpfield.MediaTypeFormat, httpfield.MediaTypeReason, int) error {
+	return errHeld
+}
+
+func (heldErrors) Length(string, int, int, *httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int64, int64) error {
+	return errHeld
+}
+
+func (heldErrors) Constraint(string, int, int, *httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int, int) error {
+	return errHeld
+}
+
+type heldWrite struct{}
+
+func (heldWrite) Syntax(string, *httpfield.MediaTypeFormat, httpfield.MediaTypeReason, int) error {
+	return errHeld
+}
+
+func (heldWrite) Length(*httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int64, int64) error {
+	return errHeld
+}
+
+func (heldWrite) Constraint(string, *httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int, int) error {
+	return errHeld
+}
+
 // allocs counts the allocations of one call, over many.
 func allocs(f func()) float64 { return testing.AllocsPerRun(200, f) }
 
@@ -23,7 +69,7 @@ func allocs(f func()) float64 { return testing.AllocsPerRun(200, f) }
 // where there is one, and a string for each value that holds a quote or a backslash. A refusal
 // allocates its error alone. Valid allocates nothing.
 func TestNoReadAllocatesWhereItNeedNot(t *testing.T) {
-	big, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	big, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,26 +88,26 @@ func TestNoReadAllocatesWhereItNeedNot(t *testing.T) {
 		call func()
 		want float64
 	}{
-		"no parameter":                {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("text/html") }, 1},
-		"no parameter, upper case":    {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("TEXT/HTML") }, 1},
-		"empty parameters":            {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("text/html;;") }, 1},
-		"a parameter":                 {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("text/html;charset=utf-8") }, 2},
-		"a parameter, upper case":     {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("Text/HTML; Charset=UTF-8") }, 3},
-		"a quoted parameter":          {func() { sinkMediaType, sinkError = httpfield.ParseMediaType(`text/html;a="b c"`) }, 2},
-		"a value of its own":          {func() { sinkMediaType, sinkError = httpfield.ParseMediaType(`text/html;a="b\"c"`) }, 3},
-		"two values of their own":     {func() { sinkMediaType, sinkError = httpfield.ParseMediaType(`text/html;a="\"";b="\\"`) }, 4},
-		"a pair that is a token":      {func() { sinkMediaType, sinkError = httpfield.ParseMediaType(`text/html;a="\b"`) }, 3},
+		"no parameter":                {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("text/html") }, 1},
+		"no parameter, upper case":    {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("TEXT/HTML") }, 1},
+		"empty parameters":            {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("text/html;;") }, 1},
+		"a parameter":                 {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("text/html;charset=utf-8") }, 2},
+		"a parameter, upper case":     {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("Text/HTML; Charset=UTF-8") }, 3},
+		"a quoted parameter":          {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(`text/html;a="b c"`) }, 2},
+		"a value of its own":          {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(`text/html;a="b\"c"`) }, 3},
+		"two values of their own":     {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(`text/html;a="\"";b="\\"`) }, 4},
+		"a pair that is a token":      {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(`text/html;a="\b"`) }, 3},
 		"340 parameters, by a parser": {func() { sinkMediaType, sinkError = big.Parse(many340) }, 2},
-		"a refusal of the syntax":     {func() { sinkMediaType, sinkError = httpfield.ParseMediaType("text/html;a") }, 1},
-		"a refusal of the length":     {func() { sinkMediaType, sinkError = httpfield.ParseMediaType(tooLong) }, 1},
+		"a refusal of the syntax":     {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("text/html;a") }, 1},
+		"a refusal of the length":     {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(tooLong) }, 1},
 		"a refusal by an option":      {func() { sinkMediaType, sinkError = optionParser.Parse("text/html;a=b") }, 1},
-		"Valid":                       {func() { sinkValid = httpfield.ValidMediaType("text/html;a=b;c=\"d\\\"\"") }, 0},
-		"Valid, a name more than 8":   {func() { sinkValid = httpfield.ValidMediaType(many40) }, 0},
+		"Valid":                       {func() { sinkValid = httpfield.StandardMediaType.Valid("text/html;a=b;c=\"d\\\"\"") }, 0},
+		"Valid, a name more than 8":   {func() { sinkValid = httpfield.StandardMediaType.Valid(many40) }, 0},
 		"Valid of 340, by a parser":   {func() { sinkValid = big.Valid(many340) }, 0},
 		"Valid of 2,700, by a parser": {func() { sinkValid = big.Valid(many2700) }, 0},
 		"ValidMediaTypeName":          {func() { sinkValid = httpfield.ValidMediaTypeName("a+json") }, 0},
-		"Violation":                   {func() { _, sinkValid = optionParser.Violation(sinkMediaType) }, 0},
-		"Violation of a long type":    {func() { _, sinkValid = optionParser.Violation(longTypeValue) }, 0},
+		"Writable":                    {func() { sinkValid = optionParser.Writable(sinkMediaType) }, 0},
+		"Writable of a long type":     {func() { sinkValid = optionParser.Writable(longTypeValue) }, 0},
 		"Type, Subtype, Suffix":       {func() { sinkString = sinkMediaType.Type() + sinkMediaType.Subtype() }, 1},
 		"Parameter":                   {func() { sinkString, sinkValid = mustParse(t, "a/b;c=d").Parameter("C") }, 2},
 		"Parameter of a parsed value": {func() { sinkString, sinkValid = held.Parameter("CHARSET") }, 0},
@@ -70,7 +116,34 @@ func TestNoReadAllocatesWhereItNeedNot(t *testing.T) {
 				sinkInt++
 			}
 		}, 0},
-		"String and Equal": {func() { sinkString = held.String(); sinkValid = held.Equal(held) }, 0},
+		"String and Equal":         {func() { sinkString = held.String(); sinkValid = held.Equal(held) }, 0},
+		"ParseBytes, no parameter": {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.ParseBytes(htmlOctets, 0, 9) }, 1},
+		"ParseBytes, a parameter":  {func() { sinkMediaType, sinkError = httpfield.StandardMediaType.ParseBytes(charsetOctets, 0, 23) }, 3},
+		"ParseRange, a parameter": {func() {
+			sinkMediaType, sinkError = httpfield.StandardMediaType.ParseRange("xtext/html;charset=utf-8", 1, 24)
+		}, 2},
+		"TryParse of a refusal":            {func() { sinkMediaType, sinkValid = httpfield.StandardMediaType.TryParse("text/html;a") }, 0},
+		"TryParseBytes of a refusal":       {func() { sinkMediaType, sinkValid = httpfield.StandardMediaType.TryParseBytes(htmlOctets, 0, 4) }, 0},
+		"ParseString":                      {func() { sinkString, sinkError = httpfield.StandardMediaType.ParseString("text/html;a=b") }, 0},
+		"ParseStringBytes":                 {func() { sinkString, sinkError = httpfield.StandardMediaType.ParseStringBytes(htmlOctets, 0, 9) }, 1},
+		"TryParseStringBytes of a refusal": {func() { sinkString, sinkValid = httpfield.StandardMediaType.TryParseStringBytes(htmlOctets, 0, 4) }, 0},
+		"ValidBytes":                       {func() { sinkValid = httpfield.StandardMediaType.ValidBytes(charsetOctets, 0, 23) }, 0},
+		"ParseMediaTypeValue": {func() {
+			sinkInt, sinkError = httpfield.ParseMediaTypeValue(httpfield.StandardMediaType, "text/html;a=b", slashOf)
+		}, 0},
+		"TryParseMediaTypeValueBytes": {func() {
+			sinkInt, sinkValid = httpfield.TryParseMediaTypeValueBytes(httpfield.StandardMediaType, charsetOctets, 0, 23, slashOf)
+		}, 1},
+		"Append into a buffer":       {func() { buffer, sinkError = httpfield.StandardMediaType.Append(buffer[:0], held) }, 0},
+		"AppendString into a buffer": {func() { buffer, sinkError = httpfield.StandardMediaType.AppendString(buffer[:0], "Text/HTML;a=b") }, 0},
+		"AppendParts into a buffer": {func() {
+			buffer, sinkError = httpfield.StandardMediaType.AppendParts(buffer[:0], "Text/HTML;a=b", 0, 13, 4, 9)
+		}, 0},
+		"WritableString":                         {func() { sinkValid = optionParser.WritableString("text/html;a=b") }, 0},
+		"WritableParts":                          {func() { sinkValid = httpfield.StandardMediaType.WritableParts("Text/HTML;a=b", 0, 13, 4, 9) }, 0},
+		"a refusal through a caller's":           {func() { sinkMediaType, sinkError = heldRefusal.Parse("text/html;a") }, 0},
+		"a write refused through a caller's":     {func() { buffer, sinkError = heldRefusal.AppendString(buffer[:0], "image/png") }, 0},
+		"a write of a length through a caller's": {func() { buffer, sinkError = heldRefusal.Append(buffer[:0], longTypeValue) }, 0},
 	} {
 		if name == "Type, Subtype, Suffix" {
 			continue // The concatenation allocates, and what it shows is held by the cases below.
@@ -92,15 +165,15 @@ func TestNoReadAllocatesWhereItNeedNot(t *testing.T) {
 
 var (
 	held = func() httpfield.MediaType {
-		m, _ := httpfield.ParseMediaType("text/html+xml;charset=utf-8;a=b")
+		m, _ := httpfield.StandardMediaType.Parse("text/html+xml;charset=utf-8;a=b")
 		return m
 	}()
 	longTypeValue = func() httpfield.MediaType {
-		m, _ := httpfield.ParseMediaType(strings.Repeat("a", 127) + "/" + strings.Repeat("B", 127) + "+" + strings.Repeat("c", 10))
+		m, _ := httpfield.StandardMediaType.Parse(strings.Repeat("a", 127) + "/" + strings.Repeat("B", 127) + "+" + strings.Repeat("c", 10))
 		return m
 	}()
-	optionParser = func() httpfield.MediaTypeParser {
-		p, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{AllowParameters: new(false),
+	optionParser = func() *httpfield.MediaTypeFormat {
+		p, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{AllowParameters: new(false),
 			Types: []string{"text", "image"}, Suffixes: []string{"json", "xml"}})
 		if err != nil {
 			panic(err)
@@ -114,12 +187,12 @@ var (
 // is asked of Valid, of the function and of a parser of options, at each size of the table of
 // names.
 func TestValidOfARefusalAllocatesNothing(t *testing.T) {
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(4), MaxLength: new(8192),
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(4)), MaxLength: new(int64(8192)),
 		AllowParameters: new(false), Types: []string{"text"}, Suffixes: []string{"json"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	big, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	big, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +218,11 @@ func TestValidOfARefusalAllocatesNothing(t *testing.T) {
 		{"DUPLICATE_PARAMETER at 40 parameters", "a/b" + strings.Repeat(";a=b", 1) + ";x=y;A=1", httpfield.MediaTypeReasonDuplicateParameter},
 		{"DUPLICATE_PARAMETER at the end of 300", "a/b;a0=1" + strings.Repeat(";b=2", 0) + manyNames(300) + ";A0=1", httpfield.MediaTypeReasonDuplicateParameter},
 	} {
+		tcBytes := []byte(tc.text)
 		for name, call := range map[string]func() bool{
-			"ValidMediaType": func() bool { return httpfield.ValidMediaType(tc.text) },
-			"Parser.Valid":   func() bool { return parser.Valid(tc.text) },
-			"zero parser":    func() bool { return httpfield.MediaTypeParser{}.Valid(tc.text) },
+			"StandardMediaType.Valid": func() bool { return httpfield.StandardMediaType.Valid(tc.text) },
+			"Format.Valid":            func() bool { return parser.Valid(tc.text) },
+			"ValidBytes":              func() bool { return parser.ValidBytes(tcBytes, 0, len(tcBytes)) },
 		} {
 			if call() {
 				t.Errorf("%s of a text refused for %s: valid", name, tc.name)
@@ -171,7 +245,7 @@ func TestValidOfARefusalAllocatesNothing(t *testing.T) {
 		"MaxLength of the default": "a/b;" + strings.Repeat("c", 1100) + "=d",
 	} {
 		for entry, call := range map[string]func() bool{
-			"Parser.Valid": func() bool { return parser.Valid(text) }, "ValidMediaType": func() bool { return httpfield.ValidMediaType(text) },
+			"Parser.Valid": func() bool { return parser.Valid(text) }, "ValidMediaType": func() bool { return httpfield.StandardMediaType.Valid(text) },
 		} {
 			if entry == "ValidMediaType" && name != "MinLength" && name != "MaxLength of the default" && name != "MaxLength" {
 				continue // The function holds no option on the media type.
@@ -216,7 +290,7 @@ func bytesOf(n int, call func()) float64 {
 // of a text of n octets holds the canonical text, at most n octets, and 32 octets a parameter, and
 // a refusal holds its error and nothing of the text, at the greatest size.
 func TestTheBytesThatAReadMakes(t *testing.T) {
-	big, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(8192)})
+	big, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,14 +323,14 @@ func TestTheBytesThatAReadMakes(t *testing.T) {
 		call        func()
 		least, most float64 // The bytes allocated by a call.
 	}{
-		{"the usual text", func() { sinkMediaType, sinkError = httpfield.ParseMediaType(usual) }, 24 + param, 24 + param + 16 + 16},
-		{"the value that the README counts", func() { sinkMediaType, sinkError = httpfield.ParseMediaType("text/html;charset=utf-8") },
+		{"the usual text", func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(usual) }, 24 + param, 24 + param + 16 + 16},
+		{"the value that the README counts", func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse("text/html;charset=utf-8") },
 			24 + param, 24 + param},
 		{"a text of the greatest size", func() { sinkMediaType, sinkError = big.Parse(all) }, float64(len(all)) + param*float64(params),
 			float64(len(all)) + param*float64(params) + 8192},
 		{"Valid of the greatest size", func() { sinkValid = big.Valid(all) }, 0, 0},
 		{"a refusal at the last octet", func() { sinkMediaType, sinkError = big.Parse(bad) }, syntaxError, syntaxError + 8},
-		{"a refusal of the length", func() { sinkMediaType, sinkError = httpfield.ParseMediaType(bad) }, constraintError, constraintError + 8},
+		{"a refusal of the length", func() { sinkMediaType, sinkError = httpfield.StandardMediaType.Parse(bad) }, constraintError, constraintError + 8},
 	} {
 		got := bytesOf(200, tc.call)
 		if got < tc.least-1 || got > tc.most+1 {

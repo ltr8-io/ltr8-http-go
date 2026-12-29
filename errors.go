@@ -94,7 +94,7 @@ func (e *MediaTypeSyntaxError) Error() string {
 }
 
 // A MediaTypeConstraint is an option that a text or a media type breaks. Its text is the name of
-// the option's field in [MediaTypeParserOptions]. A later version may add one, so a switch over a
+// the option's field in [MediaTypeOptions]. A later version may add one, so a switch over a
 // MediaTypeConstraint has a default.
 type MediaTypeConstraint string
 
@@ -118,18 +118,20 @@ const (
 // refusal of a length is of the text, judged before the text is parsed, so the text may be a
 // media type or not. The error holds nothing of the text and no media type, so it is safe to log:
 // a caller who wants the media type that an option refused reads the text with no option on the
-// media type, and asks [MediaTypeParser.Violation] which option it breaks.
+// media type, or makes the format with a [MediaTypeReadRefusal], whose Constraint is handed the
+// text and where its parts stand.
 type MediaTypeConstraintError struct {
 	// Constraint is the option that is broken.
 	Constraint MediaTypeConstraint
 	// Bound is the MinLength or the MaxLength, in code points, that a length refusal held the text
 	// to, and -1 where the constraint has none. It is the option's figure and nothing of the text.
 	// A caller that builds the error sets Bound, since Go's zero value is 0, and -1 means none.
-	Bound int
+	Bound int64
 }
 
-// A MediaTypeParserError is a refusal of a read: a [*MediaTypeSyntaxError] or a
-// [*MediaTypeConstraintError], and no other type implements it. A caller finds either with
+// A MediaTypeParserError is a refusal of a read or a write of a [MediaTypeFormat]: a
+// [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and no other type implements it. It
+// keeps its name from 1.0.0, though no parser is left. A caller finds either with
 // errors.As and a pointer to a MediaTypeParserError. A later version may add a kind of refusal, so
 // a type switch over a MediaTypeParserError has a default.
 type MediaTypeParserError interface {
@@ -145,12 +147,12 @@ func (e *MediaTypeConstraintError) Error() string {
 	switch e.Constraint {
 	case MediaTypeConstraintMinLength:
 		if e.Bound >= 0 {
-			return "httpfield: the text is shorter than MinLength, which is " + strconv.Itoa(e.Bound) + " code points"
+			return "httpfield: the text is shorter than MinLength, which is " + strconv.FormatInt(e.Bound, 10) + " code points"
 		}
 		return "httpfield: the text is shorter than MinLength, in code points"
 	case MediaTypeConstraintMaxLength:
 		if e.Bound >= 0 {
-			return "httpfield: the text is longer than MaxLength, which is " + strconv.Itoa(e.Bound) + " code points"
+			return "httpfield: the text is longer than MaxLength, which is " + strconv.FormatInt(e.Bound, 10) + " code points"
 		}
 		return "httpfield: the text is longer than MaxLength, in code points"
 	case MediaTypeConstraintAllowParameters:

@@ -2,9 +2,67 @@ package httpfield
 
 import (
 	"hash/maphash"
+	"strconv"
 
 	"ltr8.io/unicode-units"
 )
+
+// A text is what a scan reads: a string, or the octets of a read of a []byte, which are judged
+// where they are and never copied to a string to be judged.
+type text interface{ string | []byte }
+
+func shorterThan[T text](t T, min int64) bool {
+	if s, ok := any(t).(string); ok {
+		return units.ShorterThanCodePoints(s, min)
+	}
+	return units.ShorterThanCodePointsBytes(any(t).([]byte), min)
+}
+
+func longerThan[T text](t T, max int64) bool {
+	if s, ok := any(t).(string); ok {
+		return units.LongerThanCodePoints(s, max)
+	}
+	return units.LongerThanCodePointsBytes(any(t).([]byte), max)
+}
+
+// codePoints counts a text as its length is judged, each maximal subpart of ill-formed UTF-8 one.
+// Only a refusal handed to a caller's refusal counts it.
+func codePoints[T text](t T) int64 {
+	if s, ok := any(t).(string); ok {
+		return int64(units.CodePointsInString(s))
+	}
+	return int64(units.CodePoints(any(t).([]byte)))
+}
+
+// ranged answers text[from:to], and panics where the range is out of the text: from below 0, to
+// below from, or to past len(text). A []byte slice expression checks to against the capacity and
+// not the length, so the check is made here, for a string and a []byte alike, before any octet is
+// read: a read never reaches octets past the length that the caller passed.
+func ranged[T text](text T, from, to int) T {
+	if from < 0 || to < from || to > len(text) {
+		panic("httpfield: the range [" + strconv.Itoa(from) + ":" + strconv.Itoa(to) +
+			"] is out of a text of " + strconv.Itoa(len(text)) + " bytes")
+	}
+	return text[from:to]
+}
+
+// handed is the text a caller's read refusal is handed: a string as it is, and octets copied to
+// the range's end and no further, so that every index is one into the caller's array and a short
+// range of a large one copies little.
+func handed[T text](text T, to int) string {
+	if s, ok := any(text).(string); ok {
+		return s
+	}
+	return string(any(text).([]byte)[:to])
+}
+
+// stringOf is the text as a string: a string itself, and octets copied once.
+func stringOf[T text](t T) string {
+	if s, ok := any(t).(string); ok {
+		return s
+	}
+	return string(any(t).([]byte))
+}
 
 // The classes of a byte, each a bit. They are built from the RFCs' lists of characters, and
 // TestEveryByteIsClassifiedAsTheRFCsSay holds each row.
@@ -68,7 +126,7 @@ var hashSeed = maphash.MakeSeed()
 
 // slotOf hashes a name without ASCII case. The octets are folded into a buffer on the stack, since
 // maphash has no fold, and nothing is allocated.
-func slotOf(name string) uint64 {
+func slotOf[T text](name T) uint64 {
 	var buf [64]byte
 	if len(name) <= len(buf) {
 		for i := 0; i < len(name); i++ {
@@ -98,7 +156,7 @@ func fold(b byte) byte {
 
 // equalName reports whether the names that begin at a and at b of text are the same without ASCII
 // case. Each is a run of token characters that "=" ends.
-func equalName(text string, a, b int) bool {
+func equalName[T text](text T, a, b int) bool {
 	for i := 0; ; i++ {
 		x, y := fold(text[a+i]), fold(text[b+i])
 		if x != y {
@@ -122,13 +180,13 @@ type shape struct {
 
 // scanName judges the type or the subtype that stands in text[from:to], from its length and then
 // its characters. It answers a reason and an index, or no reason.
-func scanName(text string, from, to int, length, character MediaTypeReason) (MediaTypeReason, int) {
+func scanName[T text](text T, from, to int, length, character MediaTypeReason) (MediaTypeReason, int) {
 	if from == to {
 		return length, from
 	}
 	// A name of at most 127 octets has at most 127 code points, so only a longer one is counted, by
 	// ltr8-unicode-units: each ill-formed subpart is one, whether or not the text is UTF-8.
-	if to-from > maxName && units.LongerThanCodePoints(text[from:to], maxName) {
+	if to-from > maxName && longerThan(text[from:to], maxName) {
 		return length, from
 	}
 	if class[text[from]]&cNameFirst == 0 {
@@ -149,7 +207,7 @@ func isOWS(b byte) bool { return b == ' ' || b == '\t' }
 // nothing. The table finds a name that repeats an earlier one, in one step a name: its length is a
 // power of two, at least twice the number of parameters that the text can hold, and every slot of
 // it is zero when the scan starts.
-func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index int) {
+func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, index int) {
 	n := len(text)
 	slash := -1
 	for i := 0; i < n; i++ {
@@ -290,7 +348,7 @@ func scan(text string, table []uint16) (sh shape, reason MediaTypeReason, index 
 // more than 8,192 octets holds a character beyond ASCII, which the scan refuses before it stores a
 // name that starts after it, so the largest table serves it. Each size is a function of its own, so
 // that a short text pays for a short table to clear, and none of them leaves the stack.
-func judge(text string) (shape, MediaTypeReason, int) {
+func judge[T text](text T) (shape, MediaTypeReason, int) {
 	switch n := len(text); {
 	case n <= 128:
 		return judge128(text)
@@ -307,19 +365,19 @@ func judge(text string) (shape, MediaTypeReason, int) {
 // could turn it on without a word.
 //
 //go:noinline
-func judge128(text string) (shape, MediaTypeReason, int) {
+func judge128[T text](text T) (shape, MediaTypeReason, int) {
 	var table [128]uint16
 	return scan(text, table[:])
 }
 
 //go:noinline
-func judge1024(text string) (shape, MediaTypeReason, int) {
+func judge1024[T text](text T) (shape, MediaTypeReason, int) {
 	var table [1024]uint16
 	return scan(text, table[:])
 }
 
 //go:noinline
-func judge8192(text string) (shape, MediaTypeReason, int) {
+func judge8192[T text](text T) (shape, MediaTypeReason, int) {
 	var table [8192]uint16
 	return scan(text, table[:])
 }

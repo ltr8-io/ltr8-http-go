@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -307,25 +306,22 @@ func (*recorder) Helper()        {}
 func (r *recorder) Fatal(...any) { r.failed++ }
 func (r *recorder) Skip(...any)  { r.skipped++ }
 
-// optionsOf reads a case's options. A number that an int cannot hold is not made, and the case is
-// then one whose parser cannot be asked for: the type refuses it. A list is the list of the case,
+// optionsOf reads a case's options. A number that an int64 cannot hold is not made, and the case is
+// then one whose format cannot be asked for: the type refuses it. A list is the list of the case,
 // of strings, which the case may state as code points.
-func optionsOf(c suiteCase) (options httpfield.MediaTypeParserOptions, unholdable, negative bool, err error) {
-	for name, field := range map[string]**int{"min_length": &options.MinLength, "max_length": &options.MaxLength} {
+func optionsOf(c suiteCase) (options httpfield.MediaTypeOptions, unholdable, negative bool, err error) {
+	for name, field := range map[string]**int64{"min_length": &options.MinLength, "max_length": &options.MaxLength} {
 		raw, ok := c.options[name]
 		if !ok {
 			continue
 		}
 		var n int64
 		if err := json.Unmarshal(raw, &n); err != nil {
-			return options, false, false, err
-		}
-		negative = negative || n < 0
-		if int64(int(n)) != n {
 			unholdable = true
 			continue
 		}
-		*field = new(int(n))
+		negative = negative || n < 0
+		*field = new(n)
 	}
 	if raw, ok := c.options["allow_parameters"]; ok {
 		var b bool
@@ -357,25 +353,135 @@ func optionsOf(c suiteCase) (options httpfield.MediaTypeParserOptions, unholdabl
 }
 
 // withoutValueOptions is the case's options but those that name a constraint on the value.
-func withoutValueOptions(o httpfield.MediaTypeParserOptions) httpfield.MediaTypeParserOptions {
+func withoutValueOptions(o httpfield.MediaTypeOptions) httpfield.MediaTypeOptions {
 	o.AllowParameters, o.Types, o.Suffixes = nil, nil, nil
 	return o
 }
 
-func isZeroParser(p httpfield.MediaTypeParser) bool {
-	return reflect.DeepEqual(p, httpfield.MediaTypeParser{})
+// The pads that a range is read between: a read that strays past either end of its range reads a
+// character that changes its answer, and one before it beyond ASCII and beyond the Basic
+// Multilingual Plane makes an index counted from the range, or in another unit, wrong.
+const padBefore, padAfter = "\U0001f600x;", "a\u00e9"
+
+// A read is one entry point of the library for a format that a case is asked of, answering the
+// media type, or the text read, and the error; a read that answers no error answers whether it
+// read, and its error is a placeholder.
+type read struct {
+	by   string
+	from int // Where the case's text begins in what the read is given, which a refusal's index adds.
+	call func() (httpfield.MediaType, string, error)
+	// quiet is a read with no error: a TryParse, or a check.
+	quiet bool
+	// text is whether the read answers the text as given, and no media type.
+	text bool
 }
 
-// A reader is one entry point of the library for a format that a case is asked of.
-type reader struct {
-	by    string
-	parse func(string) (httpfield.MediaType, error)
-	valid func(string) bool
+var errQuiet = errors.New("a quiet read refused")
+
+// readsOf are every read of a format that a case is asked of.
+func readsOf(f *httpfield.MediaTypeFormat, name, text string) []read {
+	padded := padBefore + text + padAfter
+	from, to := len(padBefore), len(padBefore)+len(text)
+	octets := []byte(padded)
+	quiet := func(m httpfield.MediaType, ok bool) (httpfield.MediaType, string, error) {
+		if !ok {
+			return m, "", errQuiet
+		}
+		return m, "", nil
+	}
+	quietText := func(s string, ok bool) (httpfield.MediaType, string, error) {
+		if !ok {
+			return httpfield.MediaType{}, s, errQuiet
+		}
+		return httpfield.MediaType{}, s, nil
+	}
+	check := func(ok bool) (httpfield.MediaType, string, error) { return quietText("", ok) }
+	media := func(m httpfield.MediaType, err error) (httpfield.MediaType, string, error) { return m, "", err }
+	str := func(s string, err error) (httpfield.MediaType, string, error) { return httpfield.MediaType{}, s, err }
+	// The value function makes the media type of the parts it is handed, by a read of them alone,
+	// so that a value read so is the one Parse answers where the parts are where they stand.
+	value := func(s string, a, b, slash, subtypeEnd int) httpfield.MediaType {
+		big, _ := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
+		m, err := big.ParseRange(s, a, b)
+		if err != nil || !big.WritableParts(s, a, b, slash, subtypeEnd) {
+			panic(fmt.Sprintf("the value function is handed %q [%d, %d) %d %d", s, a, b, slash, subtypeEnd))
+		}
+		return m
+	}
+	return []read{
+		{by: name + ".Parse", call: func() (httpfield.MediaType, string, error) { return media(f.Parse(text)) }},
+		{by: name + ".ParseRange", from: from, call: func() (httpfield.MediaType, string, error) {
+			return media(f.ParseRange(padded, from, to))
+		}},
+		{by: name + ".ParseBytes", from: from, call: func() (httpfield.MediaType, string, error) {
+			return media(f.ParseBytes(octets, from, to))
+		}},
+		{by: name + ".TryParse", quiet: true, call: func() (httpfield.MediaType, string, error) { return quiet(f.TryParse(text)) }},
+		{by: name + ".TryParseRange", quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quiet(f.TryParseRange(padded, from, to))
+		}},
+		{by: name + ".TryParseBytes", quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quiet(f.TryParseBytes(octets, from, to))
+		}},
+		{by: "ParseMediaTypeValue of " + name, call: func() (httpfield.MediaType, string, error) {
+			return media(httpfield.ParseMediaTypeValue(f, text, value))
+		}},
+		{by: "ParseMediaTypeValueRange of " + name, from: from, call: func() (httpfield.MediaType, string, error) {
+			return media(httpfield.ParseMediaTypeValueRange(f, padded, from, to, value))
+		}},
+		{by: "ParseMediaTypeValueBytes of " + name, from: from, call: func() (httpfield.MediaType, string, error) {
+			return media(httpfield.ParseMediaTypeValueBytes(f, octets, from, to, value))
+		}},
+		{by: "TryParseMediaTypeValue of " + name, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quiet(httpfield.TryParseMediaTypeValue(f, text, value))
+		}},
+		{by: "TryParseMediaTypeValueRange of " + name, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quiet(httpfield.TryParseMediaTypeValueRange(f, padded, from, to, value))
+		}},
+		{by: "TryParseMediaTypeValueBytes of " + name, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quiet(httpfield.TryParseMediaTypeValueBytes(f, octets, from, to, value))
+		}},
+		{by: name + ".ParseString", text: true, call: func() (httpfield.MediaType, string, error) { return str(f.ParseString(text)) }},
+		{by: name + ".ParseStringRange", text: true, from: from, call: func() (httpfield.MediaType, string, error) {
+			return str(f.ParseStringRange(padded, from, to))
+		}},
+		{by: name + ".ParseStringBytes", text: true, from: from, call: func() (httpfield.MediaType, string, error) {
+			return str(f.ParseStringBytes(octets, from, to))
+		}},
+		{by: name + ".TryParseString", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quietText(f.TryParseString(text))
+		}},
+		{by: name + ".TryParseStringRange", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quietText(f.TryParseStringRange(padded, from, to))
+		}},
+		{by: name + ".TryParseStringBytes", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return quietText(f.TryParseStringBytes(octets, from, to))
+		}},
+		{by: name + ".AppendString", text: true, call: func() (httpfield.MediaType, string, error) {
+			out, err := f.AppendString([]byte(padBefore), text)
+			if err != nil && string(out) != padBefore {
+				return httpfield.MediaType{}, "", fmt.Errorf("a refused write wrote %q", out)
+			}
+			return httpfield.MediaType{}, strings.TrimPrefix(string(out), padBefore), err
+		}},
+		{by: name + ".Valid", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return check(f.Valid(text))
+		}},
+		{by: name + ".ValidRange", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return check(f.ValidRange(padded, from, to))
+		}},
+		{by: name + ".ValidBytes", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return check(f.ValidBytes(octets, from, to))
+		}},
+		{by: name + ".WritableString", text: true, quiet: true, call: func() (httpfield.MediaType, string, error) {
+			return check(f.WritableString(text))
+		}},
+	}
 }
 
-// ask asks the library one case through every read it has. It says whether the case states an
-// option that an int of this platform cannot hold, which the type refuses, and whether it states
-// one below 0.
+// ask asks the library one case through every read it has: of StandardMediaType where the case
+// has no option, and of a format made of the case's options. It says whether the case states an
+// option that an int64 cannot hold, which the type refuses, and whether it states one below 0.
 func ask(c suiteCase) (unholdable, negative bool, err error) {
 	options, unholdable, negative, err := optionsOf(c)
 	if err != nil {
@@ -386,9 +492,9 @@ func ask(c suiteCase) (unholdable, negative bool, err error) {
 		if unholdable {
 			return true, negative, nil
 		}
-		parser, err := httpfield.NewMediaTypeParser(options)
+		format, err := httpfield.NewMediaTypeFormat(options)
 		if err == nil {
-			return false, negative, errors.New("the options make a parser, and the case refuses them")
+			return false, negative, errors.New("the options make a format, and the case refuses them")
 		}
 		if _, ok := err.(*httpfield.MediaTypeSyntaxError); ok {
 			return false, negative, fmt.Errorf("the refusal of options is a MediaTypeSyntaxError: %w", err)
@@ -396,12 +502,12 @@ func ask(c suiteCase) (unholdable, negative bool, err error) {
 		if _, ok := err.(*httpfield.MediaTypeConstraintError); ok {
 			return false, negative, fmt.Errorf("the refusal of options is a MediaTypeConstraintError: %w", err)
 		}
-		if !isZeroParser(parser) {
-			return false, negative, errors.New("a parser beside the refusal of options is not the zero one")
+		if format != nil {
+			return false, negative, errors.New("a format beside the refusal of options")
 		}
 		return false, negative, nil
 	case unholdable:
-		return true, negative, errors.New("a case of an option no int holds does not refuse the options")
+		return true, negative, errors.New("a case of an option no int64 holds does not refuse the options")
 	case c.format == "restricted-name":
 		var want bool
 		if err := json.Unmarshal(c.accepted, &want); err != nil {
@@ -414,41 +520,63 @@ func ask(c suiteCase) (unholdable, negative bool, err error) {
 	case c.value != nil:
 		return false, negative, errors.New("a case of a value, which the contract says no media type case holds")
 	}
-	parser, err := httpfield.NewMediaTypeParser(options)
+	format, err := httpfield.NewMediaTypeFormat(options)
 	if err != nil {
 		return false, negative, fmt.Errorf("the options are refused: %w", err)
 	}
-	var reads []reader
+	var reads []read
 	if len(c.options) == 0 {
-		reads = append(reads, reader{"the function", httpfield.ParseMediaType, httpfield.ValidMediaType},
-			reader{"the zero parser", httpfield.MediaTypeParser{}.Parse, httpfield.MediaTypeParser{}.Valid})
+		reads = append(reads, readsOf(httpfield.StandardMediaType, "StandardMediaType", c.text)...)
 	}
-	reads = append(reads, reader{"the parser", parser.Parse, parser.Valid})
-	// A read of a range of a larger text is a slice of it, which no entry point has of its own:
-	// what stands before and after the slice changes no answer. TestARangeOfALargerText holds it.
-	for _, r := range reads {
-		got, err := r.parse(c.text)
-		if err := judge(c, r, parser, options, got, err); err != nil {
+	reads = append(reads, readsOf(format, "the format", c.text)...)
+	var first httpfield.MediaType
+	for i, r := range reads {
+		got, text, err := r.call()
+		if err := judge(c, r, options, got, text, err); err != nil {
 			return false, negative, fmt.Errorf("%s: %w", r.by, err)
 		}
-		if valid := r.valid(c.text); valid != (c.accepted != nil) {
-			return false, negative, fmt.Errorf("%s.Valid answers %v", r.by, valid)
+		if i == 0 {
+			first = got
+		}
+		if !r.quiet && !r.text && c.accepted != nil && (!got.Equal(first) || got.String() != first.String()) {
+			return false, negative, fmt.Errorf("%s: reads %q, and Parse %q", r.by, got, first)
+		}
+	}
+	if c.accepted != nil {
+		if err := judgeAccepted(c, first, format); err != nil {
+			return false, negative, err
 		}
 	}
 	return false, negative, nil
 }
 
-// judge holds one read of a text to the case.
-func judge(c suiteCase, r reader, parser httpfield.MediaTypeParser, options httpfield.MediaTypeParserOptions,
-	got httpfield.MediaType, err error) error {
+// judge holds one read of a text to the case. A quiet read is held to the verdict, and a read of
+// the text as given to the text itself.
+func judge(c suiteCase, r read, options httpfield.MediaTypeOptions, got httpfield.MediaType, text string, err error) error {
+	if r.quiet {
+		if (err == nil) != (c.accepted != nil) {
+			return fmt.Errorf("answers %v", err == nil)
+		}
+		if err == nil && r.text && text != "" && text != c.text {
+			return fmt.Errorf("answers the text %q", text)
+		}
+		if err != nil && (got.String() != "" || text != "") {
+			return errors.New("a value beside a refusal")
+		}
+		return nil
+	}
 	switch {
 	case c.reason != "":
 		refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
 		if !ok {
 			return fmt.Errorf("got %T %v, want a *MediaTypeSyntaxError for %s", err, err, c.reason)
 		}
-		if string(refusal.Reason) != c.reason || refusal.Index != c.index {
-			return fmt.Errorf("refused for %s at %d, want %s at %d", refusal.Reason, refusal.Index, c.reason, c.index)
+		want := c.index
+		if want >= 0 {
+			want += r.from
+		}
+		if string(refusal.Reason) != c.reason || refusal.Index != want {
+			return fmt.Errorf("refused for %s at %d, want %s at %d", refusal.Reason, refusal.Index, c.reason, want)
 		}
 		if (c.reason == "NO_SLASH") != (refusal.Index == -1) {
 			return fmt.Errorf("the index of %s is %d", refusal.Reason, refusal.Index)
@@ -468,10 +596,13 @@ func judge(c suiteCase, r reader, parser httpfield.MediaTypeParser, options http
 		if err != nil {
 			return fmt.Errorf("refused: %w", err)
 		}
-		return judgeAccepted(c, got, parser)
+		if r.text && text != c.text {
+			return fmt.Errorf("answers the text %q", text)
+		}
+		return nil
 	}
-	if !got.Equal(httpfield.MediaType{}) || got.String() != "" {
-		return errors.New("a media type beside a refusal")
+	if got.String() != "" || text != "" {
+		return errors.New("a value beside a refusal")
 	}
 	return nil
 }
@@ -479,11 +610,11 @@ func judge(c suiteCase, r reader, parser httpfield.MediaTypeParser, options http
 // judgeViolation asks the judgement of a value by the options, as the contract says: where the
 // constraint is on the value, the text is read again without the options that judge the value, and
 // the value is judged by all of them. A constraint on the text asks none.
-func judgeViolation(c suiteCase, options httpfield.MediaTypeParserOptions) error {
+func judgeViolation(c suiteCase, options httpfield.MediaTypeOptions) error {
 	if c.constraint == "min_length" || c.constraint == "max_length" {
 		return nil
 	}
-	reading, err := httpfield.NewMediaTypeParser(withoutValueOptions(options))
+	reading, err := httpfield.NewMediaTypeFormat(withoutValueOptions(options))
 	if err != nil {
 		return fmt.Errorf("the options without those of the value are refused: %w", err)
 	}
@@ -491,12 +622,12 @@ func judgeViolation(c suiteCase, options httpfield.MediaTypeParserOptions) error
 	if err != nil {
 		return fmt.Errorf("the text read with no option on the value is refused: %w", err)
 	}
-	whole, err := httpfield.NewMediaTypeParser(options)
+	whole, err := httpfield.NewMediaTypeFormat(options)
 	if err != nil {
 		return err
 	}
-	if got, ok := whole.Violation(value); !ok || string(got) != camel(c.constraint) {
-		return fmt.Errorf("Violation answers %q, %v, want %s", got, ok, camel(c.constraint))
+	if got, ok := constraintOf(panicking{}, whole, value); !ok || string(got) != camel(c.constraint) {
+		return fmt.Errorf("the write of the value read answers %q, %v, want %s", got, ok, camel(c.constraint))
 	}
 	return nil
 }
@@ -510,7 +641,7 @@ func camel(name string) string {
 	return out.String()
 }
 
-func judgeAccepted(c suiteCase, got httpfield.MediaType, parser httpfield.MediaTypeParser) error {
+func judgeAccepted(c suiteCase, got httpfield.MediaType, format *httpfield.MediaTypeFormat) error {
 	var want struct {
 		Type       string            `json:"type"`
 		Subtype    string            `json:"subtype"`
@@ -580,12 +711,33 @@ func judgeAccepted(c suiteCase, got httpfield.MediaType, parser httpfield.MediaT
 	if ok != (want.Suffix != nil) || want.Suffix != nil && suffix != *want.Suffix {
 		return fmt.Errorf("Suffix answers %q, %v, want %v", suffix, ok, want.Suffix)
 	}
+	// The value is written by a format of the greatest bounds, by the format of the case, and by
+	// its own writers, String and MarshalText, which are held to no length.
+	greatest, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192))})
+	if err != nil {
+		return err
+	}
+	if out, err := greatest.Append([]byte(padBefore), got); err != nil || string(out) != padBefore+*c.written {
+		return fmt.Errorf("Append writes %q, %v, want %q", out, err, *c.written)
+	}
 	if got.String() != *c.written {
-		return fmt.Errorf("written %q, want %q", got.String(), *c.written)
+		return fmt.Errorf("String writes %q, want %q", got.String(), *c.written)
+	}
+	if out, err := got.MarshalText(); err != nil || string(out) != *c.written {
+		return fmt.Errorf("MarshalText writes %q, %v", out, err)
+	}
+	// The format of the case writes what it read, but where the canonical text is shorter than its
+	// MinLength: the write rule's one exception.
+	out, err := format.Append(nil, got)
+	switch short := int64(len(*c.written)) < format.MinLength(); {
+	case short && !isConstraint(err, httpfield.MediaTypeConstraintMinLength):
+		return fmt.Errorf("the format of the case writes %q, %v, of a canonical text below its MinLength", out, err)
+	case !short && (err != nil || string(out) != *c.written || !format.Writable(got)):
+		return fmt.Errorf("the format of the case writes %q, %v", out, err)
 	}
 	// What is written is read again, under the case's maximum and no other option, as an equal
 	// media type of one text.
-	again, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: parserMax(c)})
+	again, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: parserMax(c)})
 	if err != nil {
 		return err
 	}
@@ -593,24 +745,31 @@ func judgeAccepted(c suiteCase, got httpfield.MediaType, parser httpfield.MediaT
 	if err != nil || !back.Equal(got) || back.String() != got.String() {
 		return fmt.Errorf("the text written reads again as %q, %v", back, err)
 	}
-	if v, bad := parser.Violation(got); bad {
-		return fmt.Errorf("Violation of the value read answers %s", v)
+	if v, bad := constraintOf(panicking{}, format, got); bad {
+		return fmt.Errorf("the write of the value read is refused by %s", v)
 	}
 	return nil
 }
 
 // parserMax is the case's maximum length, so that a text written reads again.
-func parserMax(c suiteCase) *int {
+func parserMax(c suiteCase) *int64 {
 	raw, ok := c.options["max_length"]
 	if !ok {
 		return nil
 	}
-	var n int
+	var n int64
 	if json.Unmarshal(raw, &n) != nil {
 		return nil
 	}
 	return &n
 }
+
+// panicking is a testing.TB for a helper outside a test, which panics where a test would fail.
+type panicking struct{ testing.TB }
+
+func (panicking) Helper()                   {}
+func (panicking) Fatalf(f string, a ...any) { panic(fmt.Sprintf(f, a...)) }
+func (panicking) Fatal(a ...any)            { panic(fmt.Sprint(a...)) }
 
 // The cases of a lone surrogate are not asked of this port, whose text is bytes, and which has
 // none: the skips are the cases of the one capability, which its count holds.

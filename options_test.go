@@ -20,8 +20,8 @@ func TestTheDefaultAndTheUpperBound(t *testing.T) {
 		parse func(string) (httpfield.MediaType, error)
 		valid func(string) bool
 	}{
-		{"the function", httpfield.ParseMediaType, httpfield.ValidMediaType},
-		{"the zero parser", httpfield.MediaTypeParser{}.Parse, httpfield.MediaTypeParser{}.Valid},
+		{"StandardMediaType", httpfield.StandardMediaType.Parse, httpfield.StandardMediaType.Valid},
+		{"a format of no option", noOption.Parse, noOption.Valid},
 	} {
 		// The subtype of 127 characters is the longest, so a text of 1,024 octets is made of
 		// parameters.
@@ -40,20 +40,20 @@ func TestTheDefaultAndTheUpperBound(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name      string
-		max       *int
+		max       *int64
 		ok        bool
 		accepted  int
 		parseable bool
 	}{
-		{"8,192", new(8192), true, 8192, true},
-		{"8,193", new(8193), false, 0, false},
-		{"1", new(1), true, 1, false},
-		{"0", new(0), false, 0, false},
-		{"-1", new(-1), false, 0, false},
-		{"1,024 set", new(1024), true, 1024, true},
-		{"1,025", new(1025), true, 1025, true},
+		{"8,192", new(int64(8192)), true, 8192, true},
+		{"8,193", new(int64(8193)), false, 0, false},
+		{"1", new(int64(1)), true, 1, false},
+		{"0", new(int64(0)), false, 0, false},
+		{"-1", new(int64(-1)), false, 0, false},
+		{"1,024 set", new(int64(1024)), true, 1024, true},
+		{"1,025", new(int64(1025)), true, 1025, true},
 	} {
-		parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: tc.max})
+		parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: tc.max})
 		if (err == nil) != tc.ok {
 			t.Errorf("MaxLength %s: %v", tc.name, err)
 			continue
@@ -70,10 +70,10 @@ func TestTheDefaultAndTheUpperBound(t *testing.T) {
 		}
 	}
 	// A MinLength alone raises no maximum: one above the default is refused, as it admits nothing.
-	if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(1025)}); err == nil {
+	if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(1025))}); err == nil {
 		t.Error("a MinLength above the default maximum, with no MaxLength, made a parser")
 	}
-	if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(1024)}); err != nil {
+	if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(1024))}); err != nil {
 		t.Error(err)
 	}
 }
@@ -86,17 +86,17 @@ func isConstraint(err error, want httpfield.MediaTypeConstraint) bool {
 // A 0 that a caller sets is a number and no option left out: MinLength 0 admits any length, and
 // MaxLength 0 admits nothing and is refused.
 func TestAZeroIsSet(t *testing.T) {
-	if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: new(0)}); err == nil {
+	if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(0))}); err == nil {
 		t.Error("MaxLength 0 made a parser")
 	}
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(0)})
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(0))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := parser.Parse("a/b"); err != nil {
 		t.Error(err)
 	}
-	parser, err = httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: new(3), MaxLength: new(3)})
+	parser, err = httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(3)), MaxLength: new(int64(3))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,49 +107,49 @@ func TestAZeroIsSet(t *testing.T) {
 	}
 }
 
-// Options that admit nothing make no parser, each message compared whole and each rule broken
-// alone. The parser beside the error is the zero one.
+// Options that admit nothing make no format, each message compared whole and each rule broken
+// alone. The format beside the error is nil.
 func TestOptions(t *testing.T) {
 	long := strings.Repeat("a", 128)
 	for _, tc := range []struct {
 		name    string
-		options httpfield.MediaTypeParserOptions
+		options httpfield.MediaTypeOptions
 		message string
 	}{
-		{"MinLength below 0", httpfield.MediaTypeParserOptions{MinLength: new(-1)}, "httpfield: MinLength is -1, below 0"},
-		{"MaxLength 0", httpfield.MediaTypeParserOptions{MaxLength: new(0)}, "httpfield: MaxLength is 0, outside 1 to 8192"},
-		{"MaxLength below 0", httpfield.MediaTypeParserOptions{MaxLength: new(-5)}, "httpfield: MaxLength is -5, outside 1 to 8192"},
-		{"MaxLength above the bound", httpfield.MediaTypeParserOptions{MaxLength: new(8193)}, "httpfield: MaxLength is 8193, outside 1 to 8192"},
-		{"MinLength above MaxLength", httpfield.MediaTypeParserOptions{MinLength: new(11), MaxLength: new(10)},
+		{"MinLength below 0", httpfield.MediaTypeOptions{MinLength: new(int64(-1))}, "httpfield: MinLength is -1, below 0"},
+		{"MaxLength 0", httpfield.MediaTypeOptions{MaxLength: new(int64(0))}, "httpfield: MaxLength is 0, outside 1 to 8192"},
+		{"MaxLength below 0", httpfield.MediaTypeOptions{MaxLength: new(int64(-5))}, "httpfield: MaxLength is -5, outside 1 to 8192"},
+		{"MaxLength above the bound", httpfield.MediaTypeOptions{MaxLength: new(int64(8193))}, "httpfield: MaxLength is 8193, outside 1 to 8192"},
+		{"MinLength above MaxLength", httpfield.MediaTypeOptions{MinLength: new(int64(11)), MaxLength: new(int64(10))},
 			"httpfield: MinLength is 11, above the MaxLength, 10"},
-		{"MinLength above the default", httpfield.MediaTypeParserOptions{MinLength: new(1025)},
+		{"MinLength above the default", httpfield.MediaTypeOptions{MinLength: new(int64(1025))},
 			"httpfield: MinLength is 1025, above the MaxLength, 1024"},
-		{"Types empty", httpfield.MediaTypeParserOptions{Types: []string{}}, "httpfield: Types is empty, and admits nothing"},
-		{"Suffixes empty", httpfield.MediaTypeParserOptions{Suffixes: []string{}}, "httpfield: Suffixes is empty, and admits nothing"},
-		{"Types a name that is none", httpfield.MediaTypeParserOptions{Types: []string{"text", "a b"}},
+		{"Types empty", httpfield.MediaTypeOptions{Types: []string{}}, "httpfield: Types is empty, and admits nothing"},
+		{"Suffixes empty", httpfield.MediaTypeOptions{Suffixes: []string{}}, "httpfield: Suffixes is empty, and admits nothing"},
+		{"Types a name that is none", httpfield.MediaTypeOptions{Types: []string{"text", "a b"}},
 			"httpfield: Types[1] is not a restricted-name"},
-		{"Types the first of two that are none", httpfield.MediaTypeParserOptions{Types: []string{"*", "a b"}},
+		{"Types the first of two that are none", httpfield.MediaTypeOptions{Types: []string{"*", "a b"}},
 			"httpfield: Types[0] is not a restricted-name"},
-		{"Types a name of 128", httpfield.MediaTypeParserOptions{Types: []string{long}}, "httpfield: Types[0] is not a restricted-name"},
-		{"Types an empty name", httpfield.MediaTypeParserOptions{Types: []string{"a", ""}}, "httpfield: Types[1] is not a restricted-name"},
-		{"Types a name beyond ASCII", httpfield.MediaTypeParserOptions{Types: []string{"téxt"}},
+		{"Types a name of 128", httpfield.MediaTypeOptions{Types: []string{long}}, "httpfield: Types[0] is not a restricted-name"},
+		{"Types an empty name", httpfield.MediaTypeOptions{Types: []string{"a", ""}}, "httpfield: Types[1] is not a restricted-name"},
+		{"Types a name beyond ASCII", httpfield.MediaTypeOptions{Types: []string{"téxt"}},
 			"httpfield: Types[0] is not a restricted-name"},
-		{"Suffixes a name that is none", httpfield.MediaTypeParserOptions{Suffixes: []string{"json", "-x"}},
+		{"Suffixes a name that is none", httpfield.MediaTypeOptions{Suffixes: []string{"json", "-x"}},
 			"httpfield: Suffixes[1] is not a restricted-name"},
-		{"Suffixes a name with a +", httpfield.MediaTypeParserOptions{Suffixes: []string{"json", "a+b"}},
+		{"Suffixes a name with a +", httpfield.MediaTypeOptions{Suffixes: []string{"json", "a+b"}},
 			"httpfield: Suffixes[1] holds a +"},
-		{"Suffixes a +", httpfield.MediaTypeParserOptions{Suffixes: []string{"+"}}, "httpfield: Suffixes[0] is not a restricted-name"},
+		{"Suffixes a +", httpfield.MediaTypeOptions{Suffixes: []string{"+"}}, "httpfield: Suffixes[0] is not a restricted-name"},
 	} {
-		parser, err := httpfield.NewMediaTypeParser(tc.options)
+		parser, err := httpfield.NewMediaTypeFormat(tc.options)
 		if err == nil || err.Error() != tc.message {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.message)
 		}
-		if !reflect.DeepEqual(parser, httpfield.MediaTypeParser{}) {
-			t.Errorf("%s: the parser beside the error is not the zero one", tc.name)
+		if parser != nil {
+			t.Errorf("%s: a format beside the error", tc.name)
 		}
 	}
 	// Types may hold a "+": a type is a restricted-name, and the name of a suffix alone may not.
-	if _, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"a+b"}}); err != nil {
+	if _, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"a+b"}}); err != nil {
 		t.Error(err)
 	}
 }
@@ -157,9 +157,9 @@ func TestOptions(t *testing.T) {
 // What an option admits: a type or a suffix compared without ASCII case, a list a set, and the
 // zero parser the one of no option.
 func TestWhatTheOptionsAdmit(t *testing.T) {
-	read := func(o httpfield.MediaTypeParserOptions, text string) error {
+	read := func(o httpfield.MediaTypeOptions, text string) error {
 		t.Helper()
-		parser, err := httpfield.NewMediaTypeParser(o)
+		parser, err := httpfield.NewMediaTypeFormat(o)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,14 +169,14 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 		}
 		return err
 	}
-	types := httpfield.MediaTypeParserOptions{Types: []string{"Text", "image", "TEXT"}}
+	types := httpfield.MediaTypeOptions{Types: []string{"Text", "image", "TEXT"}}
 	for text, want := range map[string]bool{"text/x": true, "TEXT/x": true, "image/png": true, "audio/x": false,
 		"textual/x": false, "tex/x": false, "texts/x": false} {
 		if got := read(types, text) == nil; got != want {
 			t.Errorf("Types %q: %v", text, got)
 		}
 	}
-	suffixes := httpfield.MediaTypeParserOptions{Suffixes: []string{"JSON", "xml"}}
+	suffixes := httpfield.MediaTypeOptions{Suffixes: []string{"JSON", "xml"}}
 	for text, want := range map[string]bool{"a/json": true, "a/JSON": true, "a/ld+json": true, "a/x+Json": true, "a/a+b+xml": true,
 		"a/jsonx": false, "a/xjson": false, "a/ld+jsonx": false, "a/json+": false, "a/+": false, "a/a+": false, "a/b": false,
 		"a/xml+json": true, "a/xml+other": false, "a/json+other": false} {
@@ -186,7 +186,7 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 	}
 	// A text is judged first by its syntax, and then by AllowParameters, Types and Suffixes in
 	// that order.
-	all := httpfield.MediaTypeParserOptions{AllowParameters: new(false), Types: []string{"image"}, Suffixes: []string{"json"}}
+	all := httpfield.MediaTypeOptions{AllowParameters: new(false), Types: []string{"image"}, Suffixes: []string{"json"}}
 	for text, want := range map[string]httpfield.MediaTypeConstraint{"text/x;a=b": httpfield.MediaTypeConstraintAllowParameters,
 		"text/x": httpfield.MediaTypeConstraintTypes, "image/x": httpfield.MediaTypeConstraintSuffixes} {
 		if err := read(all, text); !isConstraint(err, want) {
@@ -203,7 +203,7 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 		t.Errorf("a text that is no media type is refused for that first: %v", err)
 	}
 	// AllowParameters true is the default.
-	if err := read(httpfield.MediaTypeParserOptions{AllowParameters: new(true)}, "a/b;c=d"); err != nil {
+	if err := read(httpfield.MediaTypeOptions{AllowParameters: new(true)}, "a/b;c=d"); err != nil {
 		t.Error(err)
 	}
 }
@@ -211,8 +211,8 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 // A parser keeps its own copy of the lists, and none of the caller's pointers.
 func TestNothingOfTheCallerIsKept(t *testing.T) {
 	types, suffixes := []string{"text", "image"}, []string{"json", "xml"}
-	minLength, maxLength, allow := 3, 20, false
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{
+	minLength, maxLength, allow := int64(3), int64(20), false
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
 		MinLength: &minLength, MaxLength: &maxLength, AllowParameters: &allow, Types: types, Suffixes: suffixes})
 	if err != nil {
 		t.Fatal(err)
@@ -228,11 +228,11 @@ func TestNothingOfTheCallerIsKept(t *testing.T) {
 		}
 	}
 	// Two lists that are valid and differ make two parsers, each its own.
-	a, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"text"}, Suffixes: []string{"json"}})
+	a, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"text"}, Suffixes: []string{"json"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{Types: []string{"image"}, Suffixes: []string{"xml"}})
+	b, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"image"}, Suffixes: []string{"xml"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,21 +241,52 @@ func TestNothingOfTheCallerIsKept(t *testing.T) {
 	}
 }
 
-// The zero parser is the one that no option makes, and the value beside the error of options is it.
+// The format of no option reads as StandardMediaType does, and its accessors answer what holds in
+// it, the defaults among it. The zero MediaTypeFormat is none that a caller made, and panics where
+// it is used, naming the constructor; a nil one panics as Go does.
 func TestZeroValues(t *testing.T) {
-	made, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{})
-	if err != nil || !reflect.DeepEqual(made, httpfield.MediaTypeParser{}) {
-		t.Errorf("the parser of no option is %+v, %v", made, err)
+	made, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	zero := httpfield.MediaTypeParser{}
-	if got, err := zero.Parse("text/html;a=b"); err != nil || got.String() != "text/html;a=b" {
-		t.Errorf("the zero parser reads %q, %v", got, err)
+	for _, f := range []*httpfield.MediaTypeFormat{made, httpfield.StandardMediaType} {
+		if got, err := f.Parse("text/html;a=b"); err != nil || got.String() != "text/html;a=b" {
+			t.Errorf("the format of no option reads %q, %v", got, err)
+		}
+		if _, err := f.Parse(strings.Repeat("a", 1025)); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
+			t.Error(err)
+		}
+		types, hasTypes := f.Types()
+		suffixes, hasSuffixes := f.Suffixes()
+		if f.MinLength() != 0 || f.MaxLength() != 1024 || !f.AllowParameters() || hasTypes || types != nil ||
+			hasSuffixes || suffixes != nil {
+			t.Errorf("the format of no option holds %d, %d, %v, %q, %q", f.MinLength(), f.MaxLength(),
+				f.AllowParameters(), types, suffixes)
+		}
 	}
-	if _, err := zero.Parse(strings.Repeat("a", 1025)); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
-		t.Error(err)
-	}
-	if v, bad := zero.Violation(httpfield.MediaType{}); bad {
-		t.Errorf("the zero parser judges against %s", v)
+	var zero httpfield.MediaTypeFormat
+	for name, use := range map[string]func(){
+		"Parse":         func() { _, _ = zero.Parse("a/b") },
+		"Valid":         func() { zero.Valid("a/b") },
+		"TryParseBytes": func() { zero.TryParseBytes([]byte("a/b"), 0, 3) },
+		"Append":        func() { _, _ = zero.Append(nil, mustParse(t, "a/b")) },
+		"AppendString":  func() { _, _ = zero.AppendString(nil, "a/b") },
+		"AppendParts":   func() { _, _ = zero.AppendParts(nil, "a/b", 0, 3, 1, 3) },
+		"WritableParts": func() { zero.WritableParts("a/b", 0, 3, 1, 3) },
+		"MaxLength":     func() { zero.MaxLength() },
+		"Types":         func() { zero.Types() },
+		"ParseMediaTypeValue": func() {
+			_, _ = httpfield.ParseMediaTypeValue(&zero, "a/b", func(string, int, int, int, int) int { return 0 })
+		},
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r != "httpfield: the zero MediaTypeFormat reads and writes nothing; NewMediaTypeFormat makes one" {
+					t.Errorf("%s of the zero format: %v", name, r)
+				}
+			}()
+			use()
+		}()
 	}
 	// The zero MediaType is no media type, and answers each question with nothing.
 	var m httpfield.MediaType
@@ -273,42 +304,63 @@ func TestZeroValues(t *testing.T) {
 	}
 }
 
-// An option that is refused makes no parser, and the value beside the error is the zero parser
-// whatever the options before it set: a parser that kept the lengths and the switch would read what
-// the zero one does not, to a length of 8,192 or with no parameter.
-func TestTheParserBesideARefusalIsTheZeroOne(t *testing.T) {
-	sets := map[string]httpfield.MediaTypeParserOptions{
-		"MaxLength":       {MaxLength: new(8192)},
-		"MinLength":       {MinLength: new(1)},
+// An option that is refused makes no format, whatever the options before it set: the value beside
+// the error is nil, which reads nothing, and never a format of the options that came before.
+func TestTheFormatBesideARefusalIsNil(t *testing.T) {
+	sets := map[string]httpfield.MediaTypeOptions{
+		"MaxLength":       {MaxLength: new(int64(8192))},
+		"MinLength":       {MinLength: new(int64(1))},
 		"AllowParameters": {AllowParameters: new(false)},
-		"all of them":     {MinLength: new(2), MaxLength: new(8192), AllowParameters: new(false), Types: []string{"text"}},
+		"all of them":     {MinLength: new(int64(2)), MaxLength: new(int64(8192)), AllowParameters: new(false), Types: []string{"text"}},
 	}
-	refusals := map[string]func(o *httpfield.MediaTypeParserOptions){
-		"empty Types":       func(o *httpfield.MediaTypeParserOptions) { o.Types = []string{} },
-		"empty Suffixes":    func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{} },
-		"bad Types":         func(o *httpfield.MediaTypeParserOptions) { o.Types = []string{"a", "*"} },
-		"bad Suffixes":      func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{"json", "x+y"} },
-		"a Suffixes with +": func(o *httpfield.MediaTypeParserOptions) { o.Suffixes = []string{"+"} },
+	refusals := map[string]func(o *httpfield.MediaTypeOptions){
+		"empty Types":       func(o *httpfield.MediaTypeOptions) { o.Types = []string{} },
+		"empty Suffixes":    func(o *httpfield.MediaTypeOptions) { o.Suffixes = []string{} },
+		"bad Types":         func(o *httpfield.MediaTypeOptions) { o.Types = []string{"a", "*"} },
+		"bad Suffixes":      func(o *httpfield.MediaTypeOptions) { o.Suffixes = []string{"json", "x+y"} },
+		"a Suffixes with +": func(o *httpfield.MediaTypeOptions) { o.Suffixes = []string{"+"} },
 	}
-	long := "a/b;" + strings.Repeat("c", 2000) + "=d"
 	for setName, set := range sets {
 		for refusalName, refuse := range refusals {
 			options := set
 			refuse(&options)
-			parser, err := httpfield.NewMediaTypeParser(options)
-			if err == nil {
-				t.Errorf("%s, %s: made a parser", setName, refusalName)
-				continue
+			format, err := httpfield.NewMediaTypeFormat(options)
+			if err == nil || format != nil {
+				t.Errorf("%s, %s: %v, %v", setName, refusalName, format, err)
 			}
-			if !reflect.DeepEqual(parser, httpfield.MediaTypeParser{}) {
-				t.Errorf("%s, %s: the parser beside the error is %+v", setName, refusalName, parser)
-			}
-			if _, err := parser.Parse(long); err == nil {
-				t.Errorf("%s, %s: the parser reads a text of %d octets", setName, refusalName, len(long))
-			}
-			if _, err := parser.Parse("a/b;c=d"); err != nil {
-				t.Errorf("%s, %s: %v", setName, refusalName, err)
-			}
+		}
+	}
+}
+
+// A format's accessors answer its options as they hold in it, and a format made again of them
+// reads and writes as the first does.
+func TestTheAccessorsAnswerWhatHolds(t *testing.T) {
+	types, suffixes := []string{"Text", "image"}, []string{"JSON"}
+	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(3)), MaxLength: new(int64(40)),
+		AllowParameters: new(false), Types: types, Suffixes: suffixes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotTypes, hasTypes := f.Types()
+	gotSuffixes, hasSuffixes := f.Suffixes()
+	if f.MinLength() != 3 || f.MaxLength() != 40 || f.AllowParameters() || !hasTypes || !hasSuffixes ||
+		!reflect.DeepEqual(gotTypes, types) || !reflect.DeepEqual(gotSuffixes, suffixes) {
+		t.Fatalf("%d %d %v %q %q", f.MinLength(), f.MaxLength(), f.AllowParameters(), gotTypes, gotSuffixes)
+	}
+	// What an accessor answers is the caller's own: a change to it changes nothing of the format.
+	gotTypes[0], gotSuffixes[0] = "audio", "xml"
+	if again, _ := f.Types(); again[0] != "Text" {
+		t.Errorf("a change to what Types answered changed the format: %q", again)
+	}
+	again, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(f.MinLength()),
+		MaxLength: new(f.MaxLength()), AllowParameters: new(f.AllowParameters()), Types: types, Suffixes: suffixes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"text/a+json", "TEXT/b+JSON", "image/json", "a/", "text/a+json;a=b", "audio/json",
+		"text/xml", "text/" + strings.Repeat("a", 40)} {
+		if f.Valid(text) != again.Valid(text) || f.WritableString(text) != again.WritableString(text) {
+			t.Errorf("%q: the format made again answers otherwise", text)
 		}
 	}
 }
@@ -334,12 +386,12 @@ func TestALengthIsOfCodePointsAtTheLimitAndOneEitherSide(t *testing.T) {
 		{"FF, an octet that no character holds", "\xff"},
 	}
 	for _, limit := range []int{16, 64, 1024} {
-		largest, smallest, upper := limit, limit, 8192
-		maxParser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MaxLength: &largest})
+		largest, smallest, upper := int64(limit), int64(limit), int64(8192)
+		maxParser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: &largest})
 		if err != nil {
 			t.Fatal(err)
 		}
-		minParser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: &smallest, MaxLength: &upper})
+		minParser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: &smallest, MaxLength: &upper})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,8 +431,8 @@ func TestALengthIsOfCodePointsAtTheLimitAndOneEitherSide(t *testing.T) {
 // A length refusal's message states the limit, in code points, and no more than that: the limit is
 // of the option, or the default, and the count of the text is not stated.
 func TestALengthRefusalStatesTheLimit(t *testing.T) {
-	five, nine := 5, 9
-	parser, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{MinLength: &five, MaxLength: &nine})
+	five, nine := int64(5), int64(9)
+	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: &five, MaxLength: &nine})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +443,7 @@ func TestALengthRefusalStatesTheLimit(t *testing.T) {
 	}{
 		{"MaxLength", refusalOf(parser.Parse("a/bcdefghi")), "httpfield: the text is longer than MaxLength, which is 9 code points"},
 		{"MinLength", refusalOf(parser.Parse("a/bc")), "httpfield: the text is shorter than MinLength, which is 5 code points"},
-		{"the default", refusalOf(httpfield.ParseMediaType("a/" + strings.Repeat("\U0001f600", 1023))),
+		{"the default", refusalOf(httpfield.StandardMediaType.Parse("a/" + strings.Repeat("\U0001f600", 1023))),
 			"httpfield: the text is longer than MaxLength, which is 1024 code points"},
 		{"UnmarshalText", new(httpfield.MediaType).UnmarshalText([]byte("a/" + strings.Repeat("b", 1023))),
 			"httpfield: the text is longer than MaxLength, which is 1024 code points"},
@@ -403,3 +455,12 @@ func TestALengthRefusalStatesTheLimit(t *testing.T) {
 }
 
 func refusalOf(_ httpfield.MediaType, err error) error { return err }
+
+// The format of no option reads as StandardMediaType does: TestHub asks every case of both.
+var noOption = func() *httpfield.MediaTypeFormat {
+	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{})
+	if err != nil {
+		panic(err)
+	}
+	return f
+}()

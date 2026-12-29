@@ -200,14 +200,14 @@ func compare(text string) error {
 		return fmt.Errorf("the second reading answers %q, and the grammar says %v", want.reason, g)
 	}
 	if points(text) > 1024 {
-		_, err := httpfield.ParseMediaType(text)
+		_, err := httpfield.StandardMediaType.Parse(text)
 		if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
 			return fmt.Errorf("a text over the default is refused with %v", err)
 		}
 		return nil
 	}
-	got, err := httpfield.ParseMediaType(text)
-	valid := httpfield.ValidMediaType(text)
+	got, err := httpfield.StandardMediaType.Parse(text)
+	valid := httpfield.StandardMediaType.Valid(text)
 	if valid != (want.reason == "") {
 		return fmt.Errorf("Valid answers %v, want %q", valid, want.reason)
 	}
@@ -244,7 +244,7 @@ func compare(text string) error {
 		return fmt.Errorf("written %q, want %q", got.String(), written)
 	}
 	// What is written is read again, as an equal media type that writes the same text.
-	back, err := httpfield.ParseMediaType(got.String())
+	back, err := httpfield.StandardMediaType.Parse(got.String())
 	if err != nil || !back.Equal(got) || back.String() != got.String() {
 		return fmt.Errorf("the text written reads again as %q, %v", back, err)
 	}
@@ -366,14 +366,14 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	names := []string{"text", "Text", "application", "json", "JSON", "xml", "a", "x-y"}
 	for i := range 50000 {
-		var o httpfield.MediaTypeParserOptions
-		minLength, maxLength, noParams := 0, 1024, false
+		var o httpfield.MediaTypeOptions
+		minLength, maxLength, noParams := int64(0), int64(1024), false
 		if r.IntN(3) == 0 {
-			minLength = r.IntN(40)
+			minLength = r.Int64N(40)
 			o.MinLength = &minLength
 		}
 		if r.IntN(3) == 0 {
-			maxLength = 1 + r.IntN(60)
+			maxLength = 1 + r.Int64N(60)
 			o.MaxLength = &maxLength
 		}
 		if r.IntN(3) == 0 {
@@ -393,7 +393,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 			}
 			o.Suffixes = slices.Clone(suffixes)
 		}
-		parser, err := httpfield.NewMediaTypeParser(o)
+		parser, err := httpfield.NewMediaTypeFormat(o)
 		if (minLength > maxLength) != (err != nil) {
 			t.Fatalf("%d: min %d, max %d: %v", i, minLength, maxLength, err)
 		}
@@ -407,9 +407,9 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		want := second(text)
 		var wantConstraint string
 		switch {
-		case points(text) < minLength:
+		case int64(points(text)) < minLength:
 			wantConstraint = "MinLength"
-		case points(text) > maxLength:
+		case int64(points(text)) > maxLength:
 			wantConstraint = "MaxLength"
 		case want.reason == "":
 			wantConstraint = secondConstraint(want, noParams, types, suffixes)
@@ -431,17 +431,17 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 			t.Fatalf("%d: %q under %+v: Valid", i, text, o)
 		}
 		if err == nil {
-			if v, bad := parser.Violation(got); bad {
+			if v, bad := constraintOf(t, parser, got); bad {
 				t.Fatalf("%d: %q: Violation of what was read answers %s", i, text, v)
 			}
 		}
 		if want.reason == "" && wantConstraint != "MinLength" && wantConstraint != "MaxLength" {
-			whole, err := httpfield.NewMediaTypeParser(httpfield.MediaTypeParserOptions{})
+			whole, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if value, err := whole.Parse(text); err == nil {
-				v, bad := parser.Violation(value)
+				v, bad := constraintOf(t, parser, value)
 				if bad != (wantConstraint != "") || string(v) != wantConstraint {
 					t.Fatalf("%d: %q under %+v: Violation answers %q, %v, want %q", i, text, o, v, bad, wantConstraint)
 				}

@@ -31,7 +31,7 @@ func TestWhatMimeTakesThatWeRefuse(t *testing.T) {
 		if _, _, err := mime.ParseMediaType(tc.text); err != nil {
 			t.Errorf("%s: mime refuses %q: %v", tc.name, tc.text, err)
 		}
-		if _, err := httpfield.ParseMediaType(tc.text); !isReason(err, tc.reason) {
+		if _, err := httpfield.StandardMediaType.Parse(tc.text); !isReason(err, tc.reason) {
 			t.Errorf("%s: %v, want %s", tc.name, err, tc.reason)
 		}
 	}
@@ -47,7 +47,7 @@ func TestWhatMimeRefusesThatWeTake(t *testing.T) {
 		if _, _, err := mime.ParseMediaType(text); err == nil && text != "text/html;;" {
 			t.Errorf("mime takes %q", text)
 		}
-		m, err := httpfield.ParseMediaType(text)
+		m, err := httpfield.StandardMediaType.Parse(text)
 		if err != nil {
 			t.Errorf("%q: %v", text, err)
 		}
@@ -137,7 +137,7 @@ func TestHowMimeAnswersTheSuite(t *testing.T) {
 			continue
 		}
 		texts++
-		ours, ourErr := httpfield.ParseMediaType(c.text)
+		ours, ourErr := httpfield.StandardMediaType.Parse(c.text)
 		_, params, err := mime.ParseMediaType(c.text)
 		switch {
 		case ourErr == nil:
