@@ -697,6 +697,10 @@ go test -race -run 'Goroutines' .  # the tests that share a format, under the ra
 GOARCH=386 go test ./...         # where an int has 32 bits; it runs on x86 alone
 ```
 
+`go test ./...` asks every case of the suite through `hubsuite/`, the reader of version 3 of the
+hub's case format, whose plants run the hub's own tool on `python3` of 3.13 or later, or on the
+interpreter that `LTR8_HUB_TOOLS_PYTHON` names.
+
 ## Issues and contributions
 
 Every port of the project answers the same questions, and the ports agree on `MAJOR.MINOR`, and the

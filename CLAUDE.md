@@ -68,8 +68,10 @@ named `Go 1.27`. `GOTOOLCHAIN=go1.26.0 go test ./...` runs another Go than the o
 admit, and a refusal at the last octet. A row of refusals checks the reason and the index of what
 it times, before the clock, so that no row times another refusal. The call alone is in the clock.
 
-The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
-any other. **A suite that is not fetched fails the tests**, and is never skipped.
+The suite is pinned by its commit in `scripts/fetch-references.sh`, which writes it to the
+checkout's `PIN`, and moving it is a change like any other. **A suite that is not fetched fails the
+tests**, and is never skipped. The reader's plants run the hub's own tool on `python3`, or on the
+interpreter that `LTR8_HUB_TOOLS_PYTHON` names, of 3.13 or later; a tool that fails fails the test.
 `LTR8_HUB_HTTP` names another checkout of the hub, so that this port is tested on a change to the
 suite before the pin moves. A text that the fuzzing finds at fault is written to `testdata/fuzz/`,
 and is committed with the fix.
@@ -143,26 +145,87 @@ port of the project is ready, and with a patch when it is ready itself.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes**, but the 385 of a lone surrogate (`TestHub`).
-  The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
-  none. It has `octets`, since a string holds any octets, and runs those 471, and
-  `QUOTED_CHARACTER`, since a string holds any control, and runs those 164, and the 6 that state an
-  option below 0. The counts are asserted, by family, by format and in all, and against the hub's
-  README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is not there fails, and
-  `hubDirectory` never skips (`TestAMissingSuiteFails`); what is skipped is what a declaration
-  marks (`TestWhatIsSkippedIsWhatIsDeclared`). `suite_test.go` reads a hub's suite and knows
-  nothing of media types, so that another port copies it. Every case is asked of every read of
-  `StandardMediaType`, where it has no option, and of a format of its options: of the text, of a
-  range of a larger text, whose index counts from the larger text's start, and of a range of
-  octets, by each read, its quiet form, the value function and the check, and of the text as given
-  and its write; a case read is written by `Append` of the format of the greatest length, of the
-  case's format, and by `String` and `MarshalText`. A case of the field grammar or of Accept is
-  asked alike, of every read of its format, of the text, of a range padded by what a read past
-  either end would take, and of octets (`hub_field_test.go`, `hub_accept_test.go`).
-- **The reader fails what is wrong**: a planted wrong answer of each member a case can state, the
-  first, a middle and the last parameter among them, and each fault of the suite's shape, fail it
-  through the function that runs the suite (`TestAPlantedWrongAnswerFailsTheReader`,
-  `TestAPlantedFaultOfTheSuiteFailsTheReader`).
+- **Every case of the hub's suite runs and passes**, but the 385 of a lone surrogate
+  (`TestTheSuitePasses`). The port declares that it lacks `lone_surrogates`: its text is bytes,
+  and a lone surrogate has none. It has `octets`, since a string holds any octets, and runs those
+  471, and `QUOTED_CHARACTER`, since a string holds any control, and runs those 164. The suite is
+  asked by the reader of case format version 3 in `hubsuite/`, of package `hubsuite_test`, of tests
+  alone. Its `adapter_test.go` is the one file of it that names this library: it states the library
+  as the reader asks it, and the figures of the run at the pin, each entry point's questions
+  exactly. Every other file of `hubsuite/` is the same in every Go port of the family, and names no
+  library (`TestTheSharedFilesNameNoLibrary`). Each case is asked of every read in each of its
+  forms, a string, a range of one among octets of no UTF-8 and among characters the format reads,
+  and octets whole, among others, with room past them and cut at their end; of the format of its
+  options, of the standard one where it has none, and of one made with the reader's caller
+  refusals; of `AppendString`; and an accepted value of every write, into a destination with room
+  and into a full one. A media type, a range and a field read are asked their own text, which is
+  the case's `written`, and each parameter by its name, and a media type of no option is asked of
+  `UnmarshalText` too. A code point, a run's end and start and the elements of a list are asked of
+  the text and of a range of a larger one. The line states every figure
+  (`TestTheLineStatesEveryFigure`). The figures are those a count of the case files makes
+  (`TestTheFiguresAreCountedFromTheCases`), and a run is held to them exactly
+  (`TestTheFiguresOfTheAdapterAreHeld`). The suite is at its pin, and a checkout at another commit
+  or of none is a fault, never a skip; a git checkout is held by its HEAD and its status
+  (`TestACheckoutAtAnotherCommitOrNoneIsAFault`, `TestAGitCheckoutIsHeldByItsCommitAndItsStatus`,
+  `TestTheEnvironmentNamesACheckoutHeldToThePin`, `TestTheScriptFetchesThePin`,
+  `TestNoTestIsSkipped`). The shared `TestMain` refuses a `-run` or a `-skip` that leaves out
+  `TestTheSuitePasses`, and `-short`, so that one test is run beside it, as
+  `go test -run 'TestTheSuitePasses|TestName' ./hubsuite/`
+  (`TestASelectionThatLeavesOutTheSuiteIsRefused`). An allowed difference is judged both ways
+  (`TestAnAllowedDifferenceIsJudgedBothWays`). An export no case asks is set aside to a test of
+  this package that fails where its answer is wrong: the equality of two values
+  (`TestEqualityAndTheKeyOfAMap`, `TestEqualityOfRangesAndFields`), a range's match
+  (`TestARangeMatches`) and the weight a field gives a media type (`TestTheWeightOfAMediaType`).
+- **The reader fails what is wrong.** Each plant of the hub's own tool, of an answer, of a layout
+  and of a write, fails it by the hold its note names (`TestEachPlantOfTheHubFailsByItsHold`), and
+  so does each table of the README it reads, planted (`TestEachTableOfTheReadmeIsHeldBothWays`).
+  Each entry point planted wrong, or left out, fails its case, and so does the library's refusal in
+  place of the reader's caller refusal (`TestEachEntryPlantedWrongFails`,
+  `TestEachEntryLeftOutFails`, `TestALibraryRefusalInPlaceOfACallersFails`). The reader's own tests
+  ask a made-up library of `hubsuite/madeup_test.go` through a made-up hub, and plant a fault of
+  each hold in it: an answer, a refusal held whole, nothing of the input in a refusal of a read or a
+  write, a caller's refusal handed what the shape names, a spelling out of bounds and its read back,
+  ranges and octets as Go has them, checks that agree, and a difference
+  (`TestTheMadeUpSuitePasses`, `TestEachFaultOfTheLibraryFailsByItsHold`,
+  `TestEveryPlantIsOfTheLibrary`, `TestAWritersReasonGivenAsALimitIsHeldByName`,
+  `TestTheEntriesOfTheMadeUpLibraryAreHeld`, `TestTheMadeUpFiguresAreCountedFromTheCases`,
+  `TestEachTableOfTheMadeUpReadmeIsHeldBothWays`, `TestTheListingIsHeldToTheReadmeBothWays`,
+  `TestAMadeUpCheckoutAtAnotherCommitIsAFault`, `TestAMadeUpDifferenceIsHeldBothWays`,
+  `TestEachExportIsAskedOrSetAside`, `TestWhatIsNotHeldIsListed`,
+  `TestARefusalOfAnotherPackageIsAFault`, `TestTheSurroundingsOfARangeAreHeld`,
+  `TestAQuestionTheShapeDoesNotAskIsAFault`, `TestEachArgumentTheShapeNamesIsHanded`,
+  `TestAWriteThatIsAFunctionIsNamedForIt`, `TestARefusalThatWrapsIsHeldToWhatTheAdapterStates`,
+  `TestACaseSkippedByTwoDeclarationsIsCountedOnce`,
+  `TestAnAnswerPlantedOnASkippedCaseIsPlantedAgain`, `TestTheFormsOfAReadAreHeld`,
+  `TestABoundHandedIsHeldThoughTheAdapterReadsItNot`, `TestTheFigureOfAnOptionIsHeld`,
+  `TestContinuesAreHeldToCharactersTheFormatReads`, `TestAWriteWithNoSpellingIsListed`,
+  `TestAFigureOfNoNameAskedIsAFault`, `TestOctetsAreCountedByMaximalSubparts`,
+  `TestThePartsHiddenAreHeldOfAReadThatIsAFunction`, `TestAStringOfBase16IsReadAsOctets`,
+  `TestAWriteThatIsAFunctionAnswersAText`, `TestTheProseOfTheLengthsIsHeldOfMaxLengthAlone`,
+  `TestTheCountedFiguresHoldEachName`, `TestEachPartOfARefusalAndAValueIsHeld`,
+  `TestALengthRowWithAnOptionHoldsTheCasesThatSetIt`,
+  `TestALimitOfTwoEndsHoldsATextToTheEndItBreaks`, `TestTwoMapsOfJSONAreTheSameOnlyByEveryKey`,
+  `TestALengthOfNeitherEndIsBrokenByAnyOtherCount`,
+  `TestThePartnerOfACaseIsOfItsFormatOptionsAndBound`, `TestTheRefusalACaseAsksIsOfItsKind`,
+  `TestTheSmallRulesOfAPortsRefusal`, `TestTheWordsOfARefusalAreHeldInEachForm`,
+  `TestATextIsAlteredOnlyPastTheIndex`, `TestACapabilityIsKnownByEachThatNamesIt`,
+  `TestTheFigureOfABoundIsOfItsOptionAndItsRow`,
+  `TestARefusalInsideAnotherIsOfTheLibraryToADepth`, `TestTheToolsNoteOfNoPlantIsNoPlant`,
+  `TestAWriteDeclinesOnlyForTheCauseStated`,
+  `TestAWriteThatIsAFunctionTakesTheFormatOnlyWhereItsFirstParameterDoes`,
+  `TestTheNotesAreOneLineOfEachKind`, `TestAConstraintInForceByARuleIsStated`,
+  `TestAMemberOfATypeOfSeveralFormatsIsStatedOnce`, `TestACaseAskedInNoRangeIsListed`,
+  `TestAnAnswerIsComparedByItsType`, `TestOneTypeMayBeTheRefusalOfSeveralKinds`,
+  `TestAFigureOfSeveralValuesIsHeldByEach`, `TestAFigureOfTheReadmeIsReadWithItsUnit`,
+  `TestTheDigitBoundOfAWriteIsHeld`, `TestARunIsJudgedByMovingItAndByTheWordsOfOtherCases`,
+  `TestARunOfTheTextAWriteWouldWriteIsListed`, `TestARunOfAnOctetsCaseIsMovedInTheOctets`,
+  `TestAFormatOfNoHiddenPartsIsListed`, `TestAReadWhoseReceiverTakesNoCallerIsStated`,
+  `TestAnEntryUnderNoOptionIsHeldToTheStandardFormat`,
+  `TestAnAccessorOfFieldsIsCountedAndASetAsideNamesATest`). Each check of the suite's files and of
+  its README, and each statement of the adapter, planted wrong in the made-up hub, is found
+  (`TestEachFaultOfTheMadeUpSuiteIsFound`, `TestEachStatementOfTheMadeUpAdapterIsHeld`).
+  `suitetexts_test.go` reads the suite's texts of a media type for `host_test.go`, and judges no
+  case.
 - **A text is read strictly, by this package**, by RFC 9110, RFC 6838 and the contract's order, and
   never by the host's reads. It is held to a second reading apart from the library: regular
   expressions of the ABNF, and a reader of its own that finds the first fault by the contract's
@@ -174,7 +237,7 @@ Each is easy to break silently; the test that holds it is named.
   every byte in each place of a text (`TestEveryByteAgainstASecondReading`).
 - **The refusal is the first fault in the contract's order**: the `/`, a media range, the type, the
   subtype, then each parameter from the left, a repeated name after its own value. An index counts
-  bytes (`TestHub`, the families `first-fault` and `media-ranges`; the tests above).
+  bytes (`TestTheSuitePasses`, the families `first-fault` and `media-ranges`; the tests above).
 - **The length counts code points as the text is written, and is judged first**, by
   ltr8-unicode-units, each ill-formed subpart of UTF-8 one. A text of more than four times the
   maximum in octets, or of fewer octets than the least, is judged from its length alone, before any
@@ -274,10 +337,10 @@ Each is easy to break silently; the test that holds it is named.
   `judgeRange` of Accept, since inlined they give every read a frame of 18,744 octets
   (`TestTheTablesAreNotInlined`).
 - **The canonical text is the library's own spelling**, and a text written reads again as an equal
-  media type (`TestHub`, the family `choice-canonical-text`; `TestTheTextWrittenReadsAgain`,
-  `TestTheOrderOfTheParameters`). Two media types are equal where their texts are, and the text is
-  the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not compile
-  (`TestEqualsDoesNotCompile`).
+  media type (`TestTheSuitePasses`, the family `choice-canonical-text`;
+  `TestTheTextWrittenReadsAgain`, `TestTheOrderOfTheParameters`). Two media types are equal where
+  their texts are, and the text is the key of a map (`TestEqualityAndTheKeyOfAMap`). `==` does not
+  compile (`TestEqualsDoesNotCompile`).
 - **`MarshalText` and `UnmarshalText` are the JSON of a `MediaType`**, as at 1.0.0: `MarshalText`
   the value's own text, the canonical text held to no length, and the zero value refused with
   1.0.0's error; `UnmarshalText` `StandardMediaType`'s read, to the default length, 1,024, judged
@@ -326,9 +389,9 @@ Each is easy to break silently; the test that holds it is named.
   (`TestParameterByName`, `TestSuffix`).
 - **A read of part of a larger text** answers as the part alone does, with its length; a read of a
   slice counts an index from the slice's start, and a read of a range from the text's
-  (`TestARangeOfALargerText`, `TestHub`). An index is exact in bytes after a character beyond U+FFFF
-  and after octets that are no UTF-8, of a media type, of Accept and of the field grammar, and a
-  count of code points with them (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
+  (`TestARangeOfALargerText`, `TestTheSuitePasses`). An index is exact in bytes after a character
+  beyond U+FFFF and after octets that are no UTF-8, of a media type, of Accept and of the field
+  grammar, and a count of code points with them (`TestAnIndexIsExactAfterACharacterBeyondTheBMP`).
 - **What a caller hands is not trusted, and nothing of the caller's is kept or changed**: the zero
   `MediaType`, `MediaRange` and `Accept`, texts and values that are no UTF-8 and a typed nil as a
   refusal are refused or written as the README says, and none panics but in a method of the typed

@@ -93,6 +93,9 @@ ltr8-io/ltr8-http@adb5e5b (ltr8-io/ltr8-http#52, ltr8-io/ltr8-http#53):
 - A media type answers as it did: it refuses a media range with `MEDIA_RANGE`, and a parameter named
   `q` is its parameter like any other.
 
+The tests ask the suite through the reader of version 3 of the case format, pinned at
+ltr8-io/ltr8-http at `b81f1a3`; no answer of the library changes with it.
+
 ## 1.0.0 - 2026-12-17
 
 - Added: the first release, of the media type for Go (`Refs ltr8-io/ltr8-http#18`). The package
