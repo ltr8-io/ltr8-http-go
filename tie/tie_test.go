@@ -39,7 +39,7 @@ type binding struct {
 
 // bind finds, among the format's methods, the one of each shape for the type: (string) (T, error),
 // (string, int, int) (T, error) and ([]byte, T) ([]byte, error). Two of one shape are a fault.
-func bind(t *testing.T, format *httpfield.MediaTypeFormat, typ reflect.Type) binding {
+func bind(t *testing.T, format any, typ reflect.Type) binding {
 	t.Helper()
 	value := reflect.ValueOf(format)
 	shapes := map[string]reflect.Type{
@@ -140,5 +140,42 @@ func TestACallersTypeBindsThroughTheValueFunction(t *testing.T) {
 	}
 	if _, err := read("text/html;a=b"); err == nil {
 		t.Fatal("a media type with a parameter is read, and the format allows none")
+	}
+}
+
+// A field of an Accept binds as a field of a media type does: the Accept, each of its ranges, and
+// its text, each to one read, one read of a range and one write.
+func TestAnAcceptFieldBindsByShape(t *testing.T) {
+	format, err := httpfield.NewAcceptFormat(httpfield.AcceptOptions{MaxLength: new(int64(64))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text, canonical = "Text/HTML;Q=0.50 , */*", "text/html;q=0.5, */*"
+	accepts := bind(t, format, reflect.TypeFor[httpfield.Accept]())
+	got, err := call(accepts.read, text)
+	if err != nil || got.(httpfield.Accept).String() != canonical {
+		t.Fatalf("read %q, %v", got, err)
+	}
+	ranged, err := call(accepts.readRange, "z"+text+"z", 1, 1+len(text))
+	if err != nil || !ranged.(httpfield.Accept).Equal(got.(httpfield.Accept)) {
+		t.Fatalf("read of a range %q, %v", ranged, err)
+	}
+	if written, err := call(accepts.write, []byte(nil), got); err != nil || string(written.([]byte)) != canonical {
+		t.Fatalf("written %q, %v", written, err)
+	}
+	ranges := bind(t, format, reflect.TypeFor[httpfield.MediaRange]())
+	one, err := call(ranges.read, "Text/*;q=0")
+	if err != nil || one.(httpfield.MediaRange).String() != "text/*;q=0" {
+		t.Fatalf("a range read %q, %v", one, err)
+	}
+	if written, err := call(ranges.write, []byte("x"), one); err != nil || string(written.([]byte)) != "xtext/*;q=0" {
+		t.Fatalf("a range written %q, %v", written, err)
+	}
+	texts := bind(t, format, reflect.TypeFor[string]())
+	if same, err := call(texts.read, text); err != nil || same != text {
+		t.Fatalf("the text read %q, %v", same, err)
+	}
+	if _, err := call(texts.write, []byte(nil), "text/html;q=2"); err == nil {
+		t.Fatal("the text written takes what the format refuses")
 	}
 }

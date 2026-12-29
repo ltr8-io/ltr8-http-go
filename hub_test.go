@@ -34,28 +34,68 @@ var formats = map[string]suiteFormat{
 		writes:      true,
 	},
 	"restricted-name": {},
+	"tchar":           {},
+	"ows-char":        {},
+	"token":           {},
+	"field-name":      {},
+	"token-end":       {},
+	"token-start":     {},
+	"ows-end":         {},
+	"ows-start":       {},
+	"quoted-string": {
+		reasons: []string{"NO_OPENING_QUOTE", "UNCLOSED_QUOTE", "QUOTED_PAIR", "QUOTED_CHARACTER", "AFTER_CLOSING_QUOTE"},
+		indexed: true,
+	},
+	"token-or-quoted-string": {reasons: []string{"QUOTED_CHARACTER"}, writes: true},
+	"field-value": {
+		reasons: []string{"LEADING_WHITESPACE", "CR_LF_OR_NUL", "CONTROL", "BEYOND_ASCII", "TRAILING_WHITESPACE"},
+		indexed: true,
+	},
+	"list-elements": {},
+	"media-range": {
+		options: []string{"min_length", "max_length"}, reasons: acceptReasons,
+		constraints: []string{"min_length", "max_length"}, defaults: []string{"max_length"}, indexed: true,
+	},
+	"accept": {
+		options: []string{"min_length", "max_length"}, reasons: acceptReasons,
+		constraints: []string{"min_length", "max_length"}, defaults: []string{"max_length"}, indexed: true,
+	},
+	"accept-text":   {},
+	"accept-weight": {writes: true},
 }
+
+var acceptReasons = []string{"NO_SLASH", "TYPE_LENGTH", "TYPE_CHARACTER", "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER",
+	"TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR", "QUOTED_CHARACTER",
+	"NO_VALUE", "DUPLICATE_PARAMETER", "WEIGHT"}
 
 // The cases of the suite at the commit that scripts/fetch-references.sh pins, by family and by
 // format, as the hub's README counts them. A moved pin changes them, and shows here what it brings.
 var wantCases = map[string]int{
-	"beyond-ascii": 169, "choice-canonical-text": 32, "choice-length-limit": 97, "choice-obs-text": 64,
-	"first-fault": 39, "host-patterns": 75, "media-ranges": 24, "module-tables": 49, "names": 543,
-	"no-utf8": 274, "options": 187, "parameters": 636, "quoted": 280, "restricted-names": 326,
-	"rfc-examples": 64, "sampled": 300,
+	"accept-first-fault": 279, "accept-lists": 1447, "accept-names": 1019, "accept-parameters": 1079,
+	"accept-qvalues": 2266, "accept-sampled": 271, "accept-weights": 262, "beyond-ascii": 169,
+	"choice-accept-length": 120, "choice-accept-text": 41, "choice-canonical-text": 32,
+	"choice-field-obs-text": 239, "choice-length-limit": 97, "choice-obs-text": 64, "field-octets": 112,
+	"field-sampled": 305, "field-values": 803, "first-fault": 39, "host-patterns": 75, "list-elements": 1231,
+	"media-ranges": 24, "module-tables": 49, "names": 543, "no-utf8": 274, "options": 187, "ows-chars": 382,
+	"ows-runs": 542, "parameters": 636, "quoted-strings": 1037, "quoted": 280, "ranges-alone": 793,
+	"restricted-names": 326, "rfc-examples": 64, "sampled": 300, "tchars": 382,
+	"token-or-quoted-strings": 340, "token-runs": 542, "tokens": 1272,
 }
 
 const (
-	wantCasesTotal = 3159
+	wantCasesTotal = 17923
 	// wantLoneSurrogates is the cases of the capability this port declares that it lacks: a Go
 	// string is bytes, and a lone surrogate has none.
-	wantLoneSurrogates = 7
+	wantLoneSurrogates = 385
 	// wantOctets is the cases of the capability this port has, which the one read of a string
 	// serves, since a Go string holds any octets. They are run, and their number is asserted.
-	wantOctets = 310
-	// wantNegative is the cases that state an option below 0, which this port's int holds, and
-	// refuses: the contract's two, run and not skipped.
-	wantNegative = 2
+	wantOctets = 471
+	// wantQuotedCharacter is the cases of the writer's reason that this port has, since a Go string
+	// holds any control and any octet: the values that no quoted string can write, run.
+	wantQuotedCharacter = 164
+	// wantNegative is the cases that state an option below 0, which this port's int64 holds, and
+	// refuses: two of a media type and four of Accept, run and not skipped.
+	wantNegative = 6
 	// wantUnholdable is the cases whose options an int of this platform cannot hold: none, since no
 	// number of the suite is beyond 8,193 and an int of 32 bits holds it.
 	wantUnholdable = 0
@@ -75,7 +115,12 @@ type result struct {
 
 // wantFormats is the cases by format. The hub's README does not count them, and a family may hold
 // both, so this port counts them itself.
-var wantFormats = map[string]int{"media-type": 2806, "restricted-name": 353}
+var wantFormats = map[string]int{
+	"accept": 6423, "accept-text": 41, "accept-weight": 262, "field-name": 664, "field-value": 1086,
+	"list-elements": 1231, "media-range": 851, "media-type": 2806, "ows-char": 382, "ows-end": 271,
+	"ows-start": 271, "quoted-string": 1309, "restricted-name": 353, "tchar": 382, "token": 664,
+	"token-end": 271, "token-or-quoted-string": 385, "token-start": 271,
+}
 
 // marks says which capabilities of the suite a case marks, by its content as the contract says.
 func marks(c suiteCase) (names []string) {
@@ -84,6 +129,9 @@ func marks(c suiteCase) (names []string) {
 	}
 	if c.loneSurrogate {
 		names = append(names, "lone_surrogates")
+	}
+	if c.value != nil && c.reason == "QUOTED_CHARACTER" {
+		names = append(names, "QUOTED_CHARACTER")
 	}
 	return names
 }
@@ -158,8 +206,9 @@ func TestHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkAgainstReadme(t, string(readme))
-	t.Logf("%d files, %d cases: %d ran, %d passed, %d skipped for lone_surrogates (%d of octets run)",
-		res.files, res.cases, res.run, res.passed, res.skipped, res.octets)
+	t.Logf("%d files, %d cases: %d ran, %d passed, %d skipped for lone_surrogates (%d of octets and %d of "+
+		"QUOTED_CHARACTER run)", res.files, res.cases, res.run, res.passed, res.skipped, res.octets,
+		res.marked["QUOTED_CHARACTER"])
 }
 
 // countsFault says where the suite is not the one these counts are of: a moved pin, or a suite of
@@ -171,7 +220,8 @@ func countsFault(res *result) (problems []string) {
 	if !maps.Equal(res.perFormat, wantFormats) {
 		problems = append(problems, fmt.Sprintf("the cases by format:\n got %v\nwant %v", res.perFormat, wantFormats))
 	}
-	if want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates}; !maps.Equal(res.marked, want) {
+	if want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates,
+		"QUOTED_CHARACTER": wantQuotedCharacter}; !maps.Equal(res.marked, want) {
 		problems = append(problems, fmt.Sprintf("the cases a capability marks:\n got %v\nwant %v", res.marked, want))
 	}
 	// A declaration that marks no case fails the reader.
@@ -228,7 +278,8 @@ func checkAgainstReadme(t *testing.T, readme string) {
 	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| ([0-9]+) \\|").FindAllStringSubmatch(readme, -1) {
 		capabilities[m[1]], _ = strconv.Atoi(m[2])
 	}
-	want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates}
+	want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates,
+		"QUOTED_CHARACTER": wantQuotedCharacter}
 	if !maps.Equal(capabilities, want) {
 		t.Errorf("the README's capabilities:\n got %v\nwant %v", capabilities, want)
 	}
@@ -483,6 +534,13 @@ func readsOf(f *httpfield.MediaTypeFormat, name, text string) []read {
 // has no option, and of a format made of the case's options. It says whether the case states an
 // option that an int64 cannot hold, which the type refuses, and whether it states one below 0.
 func ask(c suiteCase) (unholdable, negative bool, err error) {
+	switch c.format {
+	case "tchar", "ows-char", "token", "field-name", "token-end", "token-start", "ows-end", "ows-start",
+		"quoted-string", "token-or-quoted-string", "field-value", "list-elements":
+		return false, false, askField(c)
+	case "media-range", "accept", "accept-text", "accept-weight":
+		return askAccept(c)
+	}
 	options, unholdable, negative, err := optionsOf(c)
 	if err != nil {
 		return false, false, err

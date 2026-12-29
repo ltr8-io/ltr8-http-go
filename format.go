@@ -346,11 +346,15 @@ func shifted(index, from int) int {
 }
 
 // refuseRead makes the error of a read of text[from:to] refused. The library's own is made with
-// nothing counted and nothing copied.
+// nothing copied, and a length's counts the range whole, which the judgement did not need to.
 func refuseRead[T text](f *MediaTypeFormat, text T, from, to int, j judged) error {
 	if f.read == nil {
-		if j.constraint != "" {
-			return &MediaTypeConstraintError{Constraint: j.constraint, Bound: f.bound(j.constraint)}
+		switch {
+		case isLength(j.constraint):
+			return &MediaTypeConstraintError{Constraint: j.constraint, Count: codePoints(text[from:to]),
+				Bound: f.bound(j.constraint)}
+		case j.constraint != "":
+			return &MediaTypeConstraintError{Constraint: j.constraint, Count: -1, Bound: -1}
 		}
 		return &MediaTypeSyntaxError{Reason: j.reason, Index: shifted(j.index, from)}
 	}
@@ -369,11 +373,14 @@ func refuseRead[T text](f *MediaTypeFormat, text T, from, to int, j judged) erro
 
 // refuseWrite makes the error of a write of text refused, where the write's text is text: the
 // caller's own, or the canonical text. count is its length in code points, which a length's
-// refusal is handed.
+// refusal is handed, and which is not read for any other.
 func (f *MediaTypeFormat) refuseWrite(text string, count int64, j judged) error {
 	if f.write == nil {
-		if j.constraint != "" {
-			return &MediaTypeConstraintError{Constraint: j.constraint, Bound: f.bound(j.constraint)}
+		switch {
+		case isLength(j.constraint):
+			return &MediaTypeConstraintError{Constraint: j.constraint, Count: count, Bound: f.bound(j.constraint)}
+		case j.constraint != "":
+			return &MediaTypeConstraintError{Constraint: j.constraint, Count: -1, Bound: -1}
 		}
 		return &MediaTypeSyntaxError{Reason: j.reason, Index: j.index}
 	}
@@ -648,7 +655,7 @@ func (f *MediaTypeFormat) Writable(m MediaType) bool { return f.assessValue(m).o
 func (f *MediaTypeFormat) AppendString(dst []byte, text string) ([]byte, error) {
 	if j := assess(f, text); !j.ok() {
 		var count int64
-		if isLength(j.constraint) && f.write != nil {
+		if isLength(j.constraint) {
 			count = codePoints(text)
 		}
 		return dst, f.refuseWrite(text, count, j)
@@ -690,11 +697,7 @@ func (f *MediaTypeFormat) AppendParts(dst []byte, text string, from, to, slash, 
 	part := ranged(text, from, to)
 	f.check()
 	if j := f.assessLength(part); !j.ok() {
-		var count int64
-		if f.write != nil {
-			count = codePoints(part)
-		}
-		return dst, f.refuseWrite(part, count, j)
+		return dst, f.refuseWrite(part, codePoints(part), j)
 	}
 	if !partsAt(text, from, to, slash, subtypeEnd) {
 		panic(fmt.Sprintf("httpfield: the text over [%d, %d) has no type over [%d, %d) and subtype over [%d, %d)",

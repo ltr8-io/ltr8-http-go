@@ -7,7 +7,8 @@ import (
 )
 
 // FuzzRead asks every read of any bytes, under options made of the bytes of the fuzzer too, and
-// holds the answers to the second reading and to each other.
+// holds the answers to the second reading and to each other; and asks the same bytes as an Accept
+// field, held to its elements, and as a quoted string, held to its write.
 func FuzzRead(f *testing.F) {
 	for _, text := range []string{
 		"", "a/b", "text/html;charset=utf-8", "Text/HTML; Charset=\"UTF-8\"", "*/*", "a/*", "a/b;", "a/b;;a=b", "a/b ", "a/b;a",
@@ -18,9 +19,19 @@ func FuzzRead(f *testing.F) {
 		f.Add(text, uint16(0), uint16(0), byte(0))
 		f.Add(text, uint16(1), uint16(8), byte(3))
 	}
+	for _, text := range []string{"a/b;q=0.5, */*;q=0", "text/*;Q=1.000 ,, a/b;x=\"a,b\"", "a/b;q=\"1\"", "*/a",
+		"a/b;q=1;q=0", "\"a\\\"b\"", "a\tb c"} {
+		f.Add(text, uint16(0), uint16(0), byte(0))
+	}
 	f.Fuzz(func(t *testing.T, text string, min, max uint16, set byte) {
 		if err := compare(text); err != nil {
 			t.Fatalf("%q: %v", text, err)
+		}
+		if err := fieldIsItsElements(text); err != nil {
+			t.Fatal(err)
+		}
+		if err := quotedReadsBack(text); err != nil {
+			t.Fatal(err)
 		}
 		var options httpfield.MediaTypeOptions
 		if set&1 != 0 {

@@ -103,8 +103,8 @@ func (m MediaType) MarshalText() ([]byte, error) {
 // UnmarshalText is the read of [StandardMediaType], ParseBytes(text, 0, len(text)): it reads text
 // as that format does, to the default length of 1,024 code points. A refusal is a
 // [*MediaTypeSyntaxError] or a [*MediaTypeConstraintError], and leaves m as it was. The length is
-// judged before any octet is copied, and read no further than the count needs. m keeps nothing of
-// text.
+// judged before any octet is copied, and the error of a length counts the text whole. m keeps
+// nothing of text.
 //
 // A media type of more than 1,024 code points, which a format with a raised MaxLength reads, is
 // written by [MediaType.MarshalText] and refused by UnmarshalText, as at 1.0.0: a length past the
@@ -197,12 +197,19 @@ func buildParameters(text string, sh shape) MediaType {
 	writeFolded(&b, text[:sh.slash])
 	b.WriteByte('/')
 	writeFolded(&b, text[sh.slash+1:sh.subEnd])
-	m := MediaType{slash: sh.slash, subEnd: sh.subEnd}
+	params := appendParameters(&b, text, sh.subEnd, sh.parameters, -1)
+	return MediaType{text: b.String(), slash: sh.slash, subEnd: sh.subEnd, params: params}
+}
 
+// appendParameters writes to b the count parameters of text from p, which a scan has passed, in
+// the canonical order and spelling, and answers them as views of what b holds. The parameter whose
+// name begins at skip, a media range's weight, is left out; -1 leaves none out. b is grown to its
+// whole length before, so that it never moves what it holds.
+func appendParameters(b *strings.Builder, text string, p, count, skip int) []param {
 	// The parameters again, now that they are known to be well formed: each name, and each value as
 	// written, quotes and all.
-	params := make([]param, 0, sh.parameters)
-	for p := sh.subEnd; ; {
+	params := make([]param, 0, count)
+	for {
 		for p < len(text) && (isOWS(text[p]) || text[p] == ';') {
 			p++
 		}
@@ -230,7 +237,9 @@ func buildParameters(text string, sh shape) MediaType {
 				p++
 			}
 		}
-		params = append(params, param{name, text[vstart:p]})
+		if start != skip {
+			params = append(params, param{name, text[vstart:p]})
+		}
 	}
 	slices.SortFunc(params, func(a, b param) int { return compareFolded(a.name, b.name) })
 
@@ -245,23 +254,16 @@ func buildParameters(text string, sh shape) MediaType {
 		}
 		b.WriteByte(';')
 		nameAt := b.Len()
-		writeFolded(&b, name)
+		writeFolded(b, name)
 		b.WriteByte('=')
 		valueAt := b.Len()
 		quoted := !isToken(value)
 		if quoted {
-			b.WriteByte('"')
 			valueAt++
-			for j := 0; j < len(value); j++ {
-				if value[j] == '"' || value[j] == '\\' {
-					b.WriteByte('\\')
-				}
-				b.WriteByte(value[j])
-			}
-			b.WriteByte('"')
-		} else {
-			b.WriteString(value)
 		}
+		// The value as section 5.6.6 writes it, by the rule of AppendTokenOrQuotedString, which a
+		// scan has passed: no error is left to answer.
+		writeValue(b, value, quoted)
 		// Each is a view of the bytes written so far, which the buffer, made of the length it
 		// needs, never moves or changes.
 		written := b.String()
@@ -272,7 +274,22 @@ func buildParameters(text string, sh shape) MediaType {
 			params[i].value = value
 		}
 	}
-	m.text = b.String()
-	m.params = params
-	return m
+	return params
+}
+
+// writeValue writes a value that a quoted string can hold as itself, a token, or quoted, with a
+// "\" before each '"' and "\". The caller has judged which, since it needs to know too.
+func writeValue(b *strings.Builder, value string, quoted bool) {
+	if !quoted {
+		b.WriteString(value)
+		return
+	}
+	b.WriteByte('"')
+	for j := 0; j < len(value); j++ {
+		if value[j] == '"' || value[j] == '\\' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(value[j])
+	}
+	b.WriteByte('"')
 }

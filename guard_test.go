@@ -36,36 +36,36 @@ func guardedText(t *testing.T, n int) string {
 // holds at least a quarter as many code points as octets, and at most as many, so one of more than
 // four times the maximum is longer than it and one of fewer octets than the least is shorter,
 // each with no byte read. Every text here is of memory that faults, so a scan before the judgement,
-// or a count that reads the text, is a failed test and no crash. Each is refused as the length
-// says, by each entry point, past four times the default, below a least, past four times a maximum
-// that a caller sets and past four times the upper bound, and past a maximum when options that
-// judge the media type are set too. A text between is counted, and so read: see
-// TestATextBetweenIsCountedByCodePoints.
-func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
+// or a count that reads the text, is a failed test and no crash. Each is judged false as the length
+// says, by each quiet read and each check, past four times the default, below a least, past four
+// times a maximum that a caller sets and past four times the upper bound, and past a maximum when
+// options that judge the media type are set too. A read or a write that answers an error counts
+// the text whole once it is refused, so it reads the text: see
+// TestALengthRefusalCountsTheWholeText, which holds these texts to their refusals. A text between
+// is counted, and so read: see TestATextBetweenIsCountedByCodePoints.
+func TestNoQuietJudgementReadsATextThatTheOptionsRefuse(t *testing.T) {
 	debug.SetPanicOnFault(true)
 	t.Cleanup(func() { debug.SetPanicOnFault(false) })
 	type entry struct {
 		name  string
-		parse func(string) (httpfield.MediaType, error)
 		valid func(string) bool
 	}
 	for _, tc := range []struct {
-		name       string
-		n          int
-		options    httpfield.MediaTypeOptions
-		plain      bool // The functions and the zero parser answer alike.
-		constraint httpfield.MediaTypeConstraint
+		name    string
+		n       int
+		options httpfield.MediaTypeOptions
+		plain   bool // The functions and the zero parser answer alike.
 	}{
-		{"past four times the default", 4097, httpfield.MediaTypeOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
-		{"far past the default", 1 << 20, httpfield.MediaTypeOptions{}, true, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times a maximum", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64))}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeOptions{MaxLength: new(int64(8192))}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"past four times the default, a least set", 4097, httpfield.MediaTypeOptions{MinLength: new(int64(8))}, false, httpfield.MediaTypeConstraintMaxLength},
-		{"below a least", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), MaxLength: new(int64(64))}, false, httpfield.MediaTypeConstraintMinLength},
+		{"past four times the default", 4097, httpfield.MediaTypeOptions{}, true},
+		{"far past the default", 1 << 20, httpfield.MediaTypeOptions{}, true},
+		{"past four times a maximum", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64))}, false},
+		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeOptions{MaxLength: new(int64(8192))}, false},
+		{"past four times the default, a least set", 4097, httpfield.MediaTypeOptions{MinLength: new(int64(8))}, false},
+		{"below a least", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), MaxLength: new(int64(64))}, false},
 		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64)), AllowParameters: new(false),
-			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMaxLength},
+			Types: []string{"text"}, Suffixes: []string{"json"}}, false},
 		{"below a least, with every other option", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), AllowParameters: new(false),
-			Types: []string{"text"}, Suffixes: []string{"json"}}, false, httpfield.MediaTypeConstraintMinLength},
+			Types: []string{"text"}, Suffixes: []string{"json"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// A fault is a panic of the goroutine that sets it so, and a subtest has a goroutine of
@@ -85,19 +85,15 @@ func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 			for _, f := range formats {
 				octets := func(s string) []byte { return unsafe.Slice(unsafe.StringData(s), len(s)) }
 				entries = append(entries,
-					entry{"Parse", f.Parse, f.Valid},
-					entry{"ParseRange", func(s string) (httpfield.MediaType, error) { return f.ParseRange(s, 0, len(s)) },
-						func(s string) bool { return f.ValidRange(s, 0, len(s)) }},
-					entry{"ParseBytes", func(s string) (httpfield.MediaType, error) { return f.ParseBytes(octets(s), 0, len(s)) },
-						func(s string) bool { return f.ValidBytes(octets(s), 0, len(s)) }},
-					entry{"ParseString", func(s string) (httpfield.MediaType, error) {
-						_, err := f.ParseString(s)
-						return httpfield.MediaType{}, err
-					}, func(s string) bool { _, ok := f.TryParseString(s); return ok }},
-					entry{"AppendString", func(s string) (httpfield.MediaType, error) {
-						_, err := f.AppendString(nil, s)
-						return httpfield.MediaType{}, err
-					}, f.WritableString})
+					entry{"Valid", f.Valid},
+					entry{"ValidRange", func(s string) bool { return f.ValidRange(s, 0, len(s)) }},
+					entry{"ValidBytes", func(s string) bool { return f.ValidBytes(octets(s), 0, len(s)) }},
+					entry{"TryParse", func(s string) bool { _, ok := f.TryParse(s); return ok }},
+					entry{"TryParseRange", func(s string) bool { _, ok := f.TryParseRange(s, 0, len(s)); return ok }},
+					entry{"TryParseBytes", func(s string) bool { _, ok := f.TryParseBytes(octets(s), 0, len(s)); return ok }},
+					entry{"TryParseString", func(s string) bool { _, ok := f.TryParseString(s); return ok }},
+					entry{"WritableString", f.WritableString},
+					entry{"WritableParts", func(s string) bool { return f.WritableParts(s, 0, len(s), 1, 2) }})
 			}
 			for _, e := range entries {
 				func() {
@@ -106,13 +102,64 @@ func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
 							t.Errorf("%s: the text was read: %v", e.name, r)
 						}
 					}()
-					got, err := e.parse(text)
-					if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != tc.constraint ||
-						got.String() != "" {
-						t.Errorf("%s: %q, %v, want a refusal by %s", e.name, got, err, tc.constraint)
-					}
 					if e.valid(text) {
-						t.Errorf("%s: Valid", e.name)
+						t.Errorf("%s: true", e.name)
+					}
+				}()
+			}
+		})
+	}
+}
+
+// The quiet reads and the checks of Accept judge the length as a media type's do, and read none of
+// a text whose octets settle it: past four times the default, past four times a maximum that a
+// caller sets, and below a least.
+func TestNoQuietJudgementOfAcceptReadsATextThatTheOptionsRefuse(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		n       int
+		options httpfield.AcceptOptions
+	}{
+		{"past four times the default", 4097, httpfield.AcceptOptions{}},
+		{"past four times a maximum", 257, httpfield.AcceptOptions{MaxLength: new(int64(64))}},
+		{"below a least", 7, httpfield.AcceptOptions{MinLength: new(int64(8))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			debug.SetPanicOnFault(true)
+			t.Cleanup(func() { debug.SetPanicOnFault(false) })
+			text := guardedText(t, tc.n)
+			octets := unsafe.Slice(unsafe.StringData(text), len(text))
+			f, err := httpfield.NewAcceptFormat(tc.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := len(text)
+			for name, valid := range map[string]func() bool{
+				"Valid":                   func() bool { return f.Valid(text) },
+				"ValidRange":              func() bool { return f.ValidRange(text, 0, n) },
+				"ValidBytes":              func() bool { return f.ValidBytes(octets, 0, n) },
+				"ValidMediaRange":         func() bool { return f.ValidMediaRange(text) },
+				"ValidMediaRangeRange":    func() bool { return f.ValidMediaRangeRange(text, 0, n) },
+				"ValidMediaRangeBytes":    func() bool { return f.ValidMediaRangeBytes(octets, 0, n) },
+				"TryParse":                func() bool { _, ok := f.TryParse(text); return ok },
+				"TryParseRange":           func() bool { _, ok := f.TryParseRange(text, 0, n); return ok },
+				"TryParseBytes":           func() bool { _, ok := f.TryParseBytes(octets, 0, n); return ok },
+				"TryParseMediaRange":      func() bool { _, ok := f.TryParseMediaRange(text); return ok },
+				"TryParseMediaRangeRange": func() bool { _, ok := f.TryParseMediaRangeRange(text, 0, n); return ok },
+				"TryParseMediaRangeBytes": func() bool { _, ok := f.TryParseMediaRangeBytes(octets, 0, n); return ok },
+				"TryParseString":          func() bool { _, ok := f.TryParseString(text); return ok },
+				"TryParseStringRange":     func() bool { _, ok := f.TryParseStringRange(text, 0, n); return ok },
+				"TryParseStringBytes":     func() bool { _, ok := f.TryParseStringBytes(octets, 0, n); return ok },
+				"WritableString":          func() bool { return f.WritableString(text) },
+			} {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Errorf("%s: the text was read: %v", name, r)
+						}
+					}()
+					if valid() {
+						t.Errorf("%s: true", name)
 					}
 				}()
 			}
@@ -186,30 +233,6 @@ func TestAChangeUnderANameOfTheCallerChangesNothing(t *testing.T) {
 		if got := parser.Valid(text); got != want {
 			t.Errorf("%q: %v", text, got)
 		}
-	}
-}
-
-// UnmarshalText judges the length first too: a text of more than four times the default in octets
-// and one of 1 MiB, both on memory that faults where it is read or copied, are refused as the
-// length says.
-func TestUnmarshalTextOfALongTextReadsNoneOfIt(t *testing.T) {
-	debug.SetPanicOnFault(true)
-	t.Cleanup(func() { debug.SetPanicOnFault(false) })
-	for _, n := range []int{4097, 1 << 20} {
-		text := guardedText(t, n)
-		octets := unsafe.Slice(unsafe.StringData(text), len(text))
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("%d octets: the text was read: %v", n, r)
-				}
-			}()
-			var m httpfield.MediaType
-			err := m.UnmarshalText(octets)
-			if refusal, ok := err.(*httpfield.MediaTypeConstraintError); !ok || refusal.Constraint != httpfield.MediaTypeConstraintMaxLength {
-				t.Errorf("%d octets: %v", n, err)
-			}
-		}()
 	}
 }
 
