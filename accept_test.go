@@ -329,6 +329,19 @@ func TestACallersAcceptRefusal(t *testing.T) {
 		read.from != 2 || read.count != 11 {
 		t.Errorf("%v, %+v", err, read)
 	}
+	// A range of octets that ends before the slice does is handed the octets to its end, and no
+	// further, so that every index is one into the caller's array.
+	field := []byte("xa/b;c, d/e")
+	for name, err := range map[string]error{
+		"ParseBytes":           errOf(f.ParseBytes(field, 1, 6)),
+		"ParseMediaRangeBytes": errOf(f.ParseMediaRangeBytes(field, 1, 6)),
+		"ParseStringBytes":     errOf(f.ParseStringBytes(field, 1, 6)),
+	} {
+		if err != errOwn || read.text != "xa/b;c" || read.from != 1 || read.to != 6 ||
+			read.reason != httpfield.AcceptReasonParameterName || read.index != 6 {
+			t.Errorf("%s: %v, %+v", name, err, read)
+		}
+	}
 	calls := read.calls
 	if _, ok := f.TryParse(text); ok || f.Valid(text) || f.ValidMediaRange("a") || read.calls != calls {
 		t.Error("a quiet read called the refusal")
