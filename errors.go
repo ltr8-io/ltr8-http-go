@@ -33,7 +33,8 @@ const (
 	// MediaTypeReasonParameter: RefuseParameters is true, and a parameter stands after a ";" and
 	// the spaces and tabs that follow it: a character other than ";" there. The index is that
 	// character, the parameter's first, which is judged before any fault of the parameter's own.
-	// A write of a media type with a parameter is refused for it with the index -1.
+	// A write of a media type with a parameter is refused for it at the first parameter's first
+	// character of its canonical text, as the read of that text is.
 	MediaTypeReasonParameter MediaTypeReason = "PARAMETER"
 	// MediaTypeReasonParameterName: a parameter that is not a name of token characters followed by
 	// "=". The index is the first byte after the name's token characters, or the text's length
@@ -64,9 +65,8 @@ type MediaTypeSyntaxError struct {
 	// Reason is why the text is refused.
 	Reason MediaTypeReason
 	// Index counts bytes from the start of the text given, and the bytes before it are the text's,
-	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position, and for
-	// [MediaTypeReasonParameter] of a write of a media type with a parameter under
-	// RefuseParameters, which names no index.
+	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position. A
+	// write's is the index the read of the text it would write gives.
 	Index int
 }
 

@@ -19,7 +19,7 @@ What a caller of 1.0.0 loses:
   parameter is read. A caller who set `AllowParameters` to `false` sets `RefuseParameters` to
   `true`, and where it caught the `*MediaTypeConstraintError` of `AllowParameters` it catches the
   `*MediaTypeSyntaxError` and matches `MediaTypeReasonParameter`, whose `Index` is the parameter's
-  first character, and -1 of a write.
+  first character, of a write the first parameter's of the canonical text.
 
 What it gains:
 
@@ -34,8 +34,9 @@ What it gains:
   `MediaTypeReasonParameter`, `PARAMETER`, at the parameter's first character, after a `;` and the
   spaces and tabs that follow it, before any fault of the parameter's own; an empty parameter is
   none, so `a/b;` and `a/b; ;` are read. A length refusal and a fault of the type or the subtype
-  come first. A write of a media type with a parameter under it is refused for `PARAMETER` with
-  the index -1, after the length and before `Types` and `Suffixes`. The media range and `Accept`
+  come first. A write of a media type with a parameter under it is refused as the read of its
+  canonical text is, for `PARAMETER` at the first parameter's first character, after the length
+  and before `Types` and `Suffixes`. The media range and `Accept`
   take no such option. A media type has fifteen reasons.
 - Its reads, each of a `string`, a range of one and a range of a `[]byte`: `Parse`, `ParseRange`
   and `ParseBytes`; `TryParse` and its two, which answer `false` and make no error where the read

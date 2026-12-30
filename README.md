@@ -297,8 +297,9 @@ bound**: the canonical text may be shorter than the text read, so `Text/HTML ; a
 `MinLength` of 14 is read, and the write of `text/html;a=b` is refused. `ParseString` and
 `AppendString` go both ways under every option. The zero `MediaType` is no media type, and its
 write is refused for `NO_SLASH` at -1, the refusal of its text, the empty one, after the length. A
-media type with a parameter, written under `RefuseParameters`, is refused for `PARAMETER` at -1,
-after the length and before `Types` and `Suffixes`: the write names no index.
+media type with a parameter, written under `RefuseParameters`, is refused for `PARAMETER` at the
+first parameter's first character of its canonical text, the index the read of that text gives,
+after the length and before `Types` and `Suffixes`.
 
 `AppendParts` writes `text[from:to]` as it is, and judges it as the read of the range would. The
 parts must be where a read of the range finds them, since no read hands others: parts that are not
@@ -413,7 +414,7 @@ was read or written, then the format that refused, then why:
 | `ReadRefusal.Syntax(text, from, to, f, reason, index)` | every read of a text that is no media type, a parameter under `RefuseParameters` among them | the very string the read was given and the range; the index into it, -1 for `NO_SLASH` |
 | `ReadRefusal.Length(text, from, to, f, constraint, count, bound)` | every read of a text outside the lengths | the same, the code points of the range, counted for the call alone, and the bound in force |
 | `ReadRefusal.Constraint(text, from, to, f, constraint, slash, subtypeEnd)` | every read of a media type that `Types` or `Suffixes` refuses | the same, and where the parts stand in the text, as a value function is handed them |
-| `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` and `AppendParts` of a text the read refuses, `Append` of the zero `MediaType`, and `Append` of a media type with a parameter under `RefuseParameters` | the caller's own string, or its range, or the empty text, or the canonical text; the index into it, -1 of the zero `MediaType` and of `Append` under `RefuseParameters` |
+| `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` and `AppendParts` of a text the read refuses, `Append` of the zero `MediaType`, and `Append` of a media type with a parameter under `RefuseParameters` | the caller's own string, or its range, or the empty text, or the canonical text; the index into it, -1 for `NO_SLASH` |
 | `WriteRefusal.Length(f, constraint, count, bound)` | every write whose text is outside the lengths | no text: the count of the text it would write, and the bound |
 | `WriteRefusal.Constraint(text, f, constraint, slash, subtypeEnd)` | every write of a media type that an option refuses | the text it would write, and where its parts stand in it |
 
@@ -554,7 +555,7 @@ points and its `Bound`, both an `AcceptParserError`.
 | `MediaTypeConstraintError.Bound`, an `int` | an `int64` |
 | `MediaTypeConstraintError{Constraint, Bound}` | `MediaTypeConstraintError{Constraint, Count, Bound}`: `Count` is new, before `Bound` |
 | `MediaTypeParserOptions{AllowParameters: new(false)}` | `MediaTypeOptions{RefuseParameters: true}` |
-| the `*MediaTypeConstraintError` of `MediaTypeConstraintAllowParameters` | the `*MediaTypeSyntaxError` of `MediaTypeReasonParameter`, at the parameter's first character, and -1 of a write |
+| the `*MediaTypeConstraintError` of `MediaTypeConstraintAllowParameters` | the `*MediaTypeSyntaxError` of `MediaTypeReasonParameter`, at the parameter's first character, of a write that of the canonical text |
 
 ### What `mime` reads
 
