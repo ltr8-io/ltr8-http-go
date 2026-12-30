@@ -246,8 +246,9 @@ Each is easy to break silently; the test that holds it is named.
   its first character, after a `;` and the spaces and tabs that follow it, before any fault of its
   own and after the type's, the subtype's and the length's; an empty parameter is none. False reads
   as a format of no option. A write of a media type with a parameter is refused for `PARAMETER`
-  at -1, after the length and before `Types` and `Suffixes`, and a write of a text or of parts as
-  their read is (`TestAParameterUnderRefuseParameters`, `TestTheSuitePasses`, the family
+  as the read of its canonical text is, at the same index, which a caller's refusal is handed with
+  that text, after the length and before `Types` and `Suffixes`, and a write of a text or of parts
+  as their read is (`TestAParameterUnderRefuseParameters`, `TestTheSuitePasses`, the family
   `options`; the second reading under it, `TestEveryShortTextAgainstASecondReading`,
   `TestRandomOptionsAgainstASecondReading`, `FuzzRead`).
 - **The length counts code points as the text is written, and is judged first**, by

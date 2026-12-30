@@ -221,7 +221,7 @@ func TestAWriteUnderOptions(t *testing.T) {
 type writeSyntax struct{ text *string }
 
 func (w writeSyntax) Syntax(text string, _ *httpfield.MediaTypeFormat, reason httpfield.MediaTypeReason, index int) error {
-	*w.text = text
+	*w.text = fmt.Sprintf("%s %d", text, index)
 	return &httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}
 }
 
@@ -236,9 +236,10 @@ func (writeSyntax) Constraint(string, *httpfield.MediaTypeFormat, httpfield.Medi
 // Under RefuseParameters a parameter is refused as the text's syntax, at its first character:
 // after a ";" and the spaces and tabs that follow it, before any fault of its own, and after a
 // fault of the type or the subtype and the length. An empty parameter is none. False reads as a
-// format of no option. A write of a media type with a parameter is refused for the same reason,
-// with no index, after the length and before Types and Suffixes; a write of a text and of parts
-// is refused as their read is, at the index.
+// format of no option. A write of a media type with a parameter is refused as the read of its
+// canonical text is, for the same reason at the same index, after the length and before Types
+// and Suffixes, and a caller's refusal is handed that text and that index; a write of a text and
+// of parts is refused as their read is, at the index.
 func TestAParameterUnderRefuseParameters(t *testing.T) {
 	refuse, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true})
 	if err != nil {
@@ -341,8 +342,10 @@ func TestAParameterUnderRefuseParameters(t *testing.T) {
 			got = ""
 		case *httpfield.MediaTypeSyntaxError:
 			got = string(e.Reason)
-			if e.Index != -1 {
-				t.Errorf("the write of %q names the index %d", tc.text, e.Index)
+			// The write is refused as the read of the text it would write.
+			read := errOf(ordered.Parse(m.String()))
+			if fmt.Sprintf("%#v", err) != fmt.Sprintf("%#v", read) || e.Index != strings.IndexByte(m.String(), ';')+1 {
+				t.Errorf("the write of %q is refused with %#v, and the read of %q with %#v", tc.text, err, m, read)
 			}
 		case *httpfield.MediaTypeConstraintError:
 			got = string(e.Constraint)
@@ -351,16 +354,21 @@ func TestAParameterUnderRefuseParameters(t *testing.T) {
 			t.Errorf("the write of %q: %q, %v, want %s", tc.text, out, err, tc.want)
 		}
 	}
-	// A caller's write refusal is handed the canonical text, the reason and -1.
+	// A caller's write refusal is handed the canonical text, the reason and the index of the read
+	// of that text, which is the library's own error's.
 	var handed string
 	called, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true,
 		WriteRefusal: writeSyntax{&handed}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := called.Append(nil, mustParse(t, "Text/HTML ; A=B")); !isSyntax(err, httpfield.MediaTypeReasonParameter, -1) ||
-		handed != "text/html;a=B" {
-		t.Errorf("a caller's write refusal: %v, handed %q", err, handed)
+	for text, index := range map[string]int{"Text/HTML ; A=B": 10, "a/b;c=d;e=f": 4, "x-y/ld+json ;\tq=0;a=\"b c\"": 12} {
+		m := mustParse(t, text)
+		own := errOf(refuse.Append(nil, m))
+		if _, err := called.Append(nil, m); !isSyntax(err, httpfield.MediaTypeReasonParameter, index) ||
+			handed != fmt.Sprintf("%s %d", m, index) || fmt.Sprintf("%#v", own) != fmt.Sprintf("%#v", err) {
+			t.Errorf("%q: a caller's write refusal: %v, handed %q, and the library's %v", text, err, handed, own)
+		}
 	}
 	// AppendString and AppendParts are refused as their read is, at the parameter's first
 	// character, and AppendParts counts the index of the library's own error from the text's start.
@@ -369,7 +377,7 @@ func TestAParameterUnderRefuseParameters(t *testing.T) {
 		t.Errorf("AppendParts: %v", err)
 	}
 	if _, err := called.AppendParts(nil, parts, 3, len(parts), 7, 12); !isSyntax(err, httpfield.MediaTypeReasonParameter, 12) ||
-		handed != "text/html ; a=b" {
+		handed != "text/html ; a=b 12" {
 		t.Errorf("AppendParts through a caller's refusal: %v, handed %q", err, handed)
 	}
 	if _, err := refuse.AppendString(nil, "text/html ; a=b"); !isSyntax(err, httpfield.MediaTypeReasonParameter, 12) {

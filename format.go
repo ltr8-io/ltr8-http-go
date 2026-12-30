@@ -237,9 +237,10 @@ type MediaTypeWriteRefusal interface {
 	// Syntax is the error for text, which the format's read refuses for the reason at the byte
 	// index into text, counted from its start, or -1. Of [MediaTypeFormat.AppendString] it is the
 	// caller's own string, and of [MediaTypeFormat.AppendParts] the range of the parts. Of
-	// [MediaTypeFormat.Append] it is the empty text of the zero MediaType, which is no media type,
-	// refused for [MediaTypeReasonNoSlash], or the canonical text of a media type with a parameter
-	// under RefuseParameters, refused for [MediaTypeReasonParameter]; the index of each is -1.
+	// [MediaTypeFormat.Append] it is the canonical text, which the read refuses as the write does:
+	// the empty text of the zero MediaType, which is no media type, for [MediaTypeReasonNoSlash] at
+	// -1, or the text of a media type with a parameter under RefuseParameters, for
+	// [MediaTypeReasonParameter] at its first parameter's first character.
 	Syntax(text string, f *MediaTypeFormat, reason MediaTypeReason, index int) error
 	// Length is the error for a write whose text the constraint, MinLength or MaxLength, refuses,
 	// of any write. It is handed no text: the count is the length in code points of the text the
@@ -621,7 +622,9 @@ func (f *MediaTypeFormat) assessValue(m MediaType) judged {
 	case m.text == "":
 		return judged{reason: MediaTypeReasonNoSlash, index: -1}
 	case f.noParams && len(m.params) > 0:
-		return judged{reason: MediaTypeReasonParameter, index: -1}
+		// The read of the canonical text meets its first parameter just after the ";" that ends
+		// the subtype, since a canonical text holds no whitespace.
+		return judged{reason: MediaTypeReasonParameter, index: m.subEnd + 1}
 	}
 	sh := shape{slash: m.slash, subEnd: m.subEnd}
 	if c, bad := f.violation(m.Type(), m.Subtype()); bad {
@@ -635,10 +638,12 @@ func (f *MediaTypeFormat) assessValue(m MediaType) judged {
 // the name, "=" and the value as a token where it is one and quoted otherwise, all in lower case
 // but the values, charset's apart, with no whitespace. The format's read reads it back to an equal
 // media type. The text is judged as that read would judge it: its length first, then its syntax,
-// then the options, through the MediaTypeWriteRefusal. The zero MediaType, whose text is the empty
-// one, is refused for [MediaTypeReasonNoSlash], and a media type with a parameter under
-// RefuseParameters for [MediaTypeReasonParameter], each with the index -1. A refused write answers
-// dst unchanged, with nothing written past its length either, and the refusal's error.
+// then the options, through the MediaTypeWriteRefusal. A refusal is the one the read of the
+// canonical text gives, with its index into that text: the zero MediaType, whose text is the empty
+// one, is refused for [MediaTypeReasonNoSlash] at -1, and a media type with a parameter under
+// RefuseParameters for [MediaTypeReasonParameter] at its first parameter's first character. A
+// refused write answers dst unchanged, with nothing written past its length either, and the
+// refusal's error.
 //
 // A media type that the format reads is one that it writes, for every option but the length: the
 // canonical text may be shorter than MinLength, though the text read was not.
