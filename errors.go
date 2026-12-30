@@ -64,7 +64,9 @@ type MediaTypeSyntaxError struct {
 	// Reason is why the text is refused.
 	Reason MediaTypeReason
 	// Index counts bytes from the start of the text given, and the bytes before it are the text's,
-	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position.
+	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position, and for
+	// [MediaTypeReasonParameter] of a write of a media type with a parameter under
+	// RefuseParameters, which names no index.
 	Index int
 }
 
