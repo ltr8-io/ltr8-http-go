@@ -12,15 +12,15 @@ import (
 
 // facets are what a schema says of a field of a media type, shaped as a serializer's are.
 type facets struct {
-	maxLength       *int64
-	allowParameters *bool
-	types           []string
+	maxLength        *int64
+	refuseParameters bool
+	types            []string
 }
 
 func formatOf(t *testing.T, f facets) *httpfield.MediaTypeFormat {
 	t.Helper()
 	format, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: f.maxLength,
-		AllowParameters: f.allowParameters, Types: f.types})
+		RefuseParameters: f.refuseParameters, Types: f.types})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +78,10 @@ func call(f reflect.Value, args ...any) (any, error) {
 
 // A field of a media type and a field of its text bind by shape, read and write, under facets.
 func TestAFieldBindsByShape(t *testing.T) {
-	for _, f := range []facets{{}, {allowParameters: new(false)}, {maxLength: new(int64(16)), types: []string{"text"}}} {
+	for _, f := range []facets{{}, {refuseParameters: true}, {maxLength: new(int64(16)), types: []string{"text"}}} {
 		format := formatOf(t, f)
 		text, canonical := "Text/HTML", "text/html"
-		if f.allowParameters == nil && f.maxLength == nil {
+		if !f.refuseParameters && f.maxLength == nil {
 			text, canonical = "Text/HTML ; Charset=UTF-8", "text/html;charset=utf-8"
 		}
 		mediaTypes := bind(t, format, reflect.TypeFor[httpfield.MediaType]())
@@ -120,7 +120,7 @@ type essence struct{ typ, subtype string }
 // A caller's own type binds through the value function, closed over when the binding is made, and
 // the write by parts.
 func TestACallersTypeBindsThroughTheValueFunction(t *testing.T) {
-	format := formatOf(t, facets{allowParameters: new(false)})
+	format := formatOf(t, facets{refuseParameters: true})
 	read := func(text string) (essence, error) {
 		return httpfield.ParseMediaTypeValue(format, text, func(s string, from, to, slash, end int) essence {
 			return essence{s[from:slash], s[slash+1 : end]}
@@ -139,7 +139,7 @@ func TestACallersTypeBindsThroughTheValueFunction(t *testing.T) {
 		t.Fatalf("%q, %v", out, err)
 	}
 	if _, err := read("text/html;a=b"); err == nil {
-		t.Fatal("a media type with a parameter is read, and the format allows none")
+		t.Fatal("a media type with a parameter is read, and the format refuses one")
 	}
 }
 

@@ -242,6 +242,14 @@ Each is easy to break silently; the test that holds it is named.
 - **The refusal is the first fault in the contract's order**: the `/`, a media range, the type, the
   subtype, then each parameter from the left, a repeated name after its own value. An index counts
   bytes (`TestTheSuitePasses`, the families `first-fault` and `media-ranges`; the tests above).
+- **`RefuseParameters` is the text's syntax**: under it a parameter is refused for `PARAMETER` at
+  its first character, after a `;` and the spaces and tabs that follow it, before any fault of its
+  own and after the type's, the subtype's and the length's; an empty parameter is none. False reads
+  as a format of no option. A write of a media type with a parameter is refused for `PARAMETER`
+  at -1, after the length and before `Types` and `Suffixes`, and a write of a text or of parts as
+  their read is (`TestAParameterUnderRefuseParameters`, `TestTheSuitePasses`, the family
+  `options`; the second reading under it, `TestEveryShortTextAgainstASecondReading`,
+  `TestRandomOptionsAgainstASecondReading`, `FuzzRead`).
 - **The length counts code points as the text is written, and is judged first**, by
   ltr8-unicode-units, each ill-formed subpart of UTF-8 one. A text of more than four times the
   maximum in octets, or of fewer octets than the least, is judged from its length alone, before any

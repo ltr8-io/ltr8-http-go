@@ -23,7 +23,7 @@ func TestTheScanFindsTheLengthOfTheCanonicalText(t *testing.T) {
 			b.WriteString(pieces[r.IntN(len(pieces))])
 		}
 		text := b.String()
-		sh, reason, _ := judge(text)
+		sh, reason, _ := judge(text, false)
 		if reason != "" {
 			continue
 		}
@@ -86,7 +86,7 @@ func TestTheScanFindsTheLengthOfAQuotedValue(t *testing.T) {
 		{`a/b;a="ab"`, `a/b;a=ab`},
 		{`a/b;a="\"\""`, `a/b;a="\"\""`},
 	} {
-		sh, reason, _ := judge(tc.text)
+		sh, reason, _ := judge(tc.text, false)
 		if reason != "" {
 			t.Errorf("%s: %s", tc.text, reason)
 			continue

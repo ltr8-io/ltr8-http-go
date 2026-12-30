@@ -170,5 +170,5 @@ func TestHowMimeAnswersTheSuite(t *testing.T) {
 }
 
 // wantMime is the tally above, which the README states.
-var wantMime = map[string]int{"texts": 2254, "takes": 1039, "refuses": 1215, "takenByMimeOnly": 330,
-	"takenByUsOnly": 10, "otherValue": 97}
+var wantMime = map[string]int{"texts": 2265, "takes": 1046, "refuses": 1219, "takenByMimeOnly": 331,
+	"takenByUsOnly": 12, "otherValue": 97}

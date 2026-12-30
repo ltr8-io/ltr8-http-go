@@ -56,10 +56,10 @@ func ExampleMediaType_Equal() {
 
 func ExampleNewMediaTypeFormat() {
 	format, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
-		MaxLength:       new(int64(256)),
-		AllowParameters: new(false),
-		Types:           []string{"application"},
-		Suffixes:        []string{"json"},
+		MaxLength:        new(int64(256)),
+		RefuseParameters: true,
+		Types:            []string{"application"},
+		Suffixes:         []string{"json"},
 	})
 	if err != nil {
 		panic(err)
@@ -71,11 +71,15 @@ func ExampleNewMediaTypeFormat() {
 			fmt.Println(text, refusal.Constraint)
 			continue
 		}
+		if refusal, ok := errors.AsType[*httpfield.MediaTypeSyntaxError](err); ok {
+			fmt.Println(text, refusal.Reason, refusal.Index)
+			continue
+		}
 		fmt.Println(text, err)
 	}
 	// Output:
 	// application/ld+json <nil>
-	// application/json;a=b AllowParameters
+	// application/json;a=b PARAMETER 17
 	// text/json Types
 	// application/xml Suffixes
 }

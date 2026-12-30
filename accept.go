@@ -221,7 +221,7 @@ func scanRange[T text](text T, table []uint16) (rs rangeShape, reason AcceptReas
 			return rs, AcceptReason(r), i
 		}
 	}
-	ps, r, i := scanParameters(text, subEnd, table, true)
+	ps, r, i := scanParameters(text, subEnd, table, true, false)
 	if r != "" {
 		// The reasons of parameters are the media type's, of the same text.
 		return rs, AcceptReason(r), i

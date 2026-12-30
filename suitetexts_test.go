@@ -13,7 +13,7 @@ import (
 
 // mediaTypeReasons is each reason of a media type, by the name the suite gives it.
 var mediaTypeReasons = []string{"NO_SLASH", "MEDIA_RANGE", "TYPE_LENGTH", "TYPE_CHARACTER", "SUBTYPE_LENGTH",
-	"SUBTYPE_CHARACTER", "TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR",
+	"SUBTYPE_CHARACTER", "TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR",
 	"QUOTED_CHARACTER", "NO_VALUE", "DUPLICATE_PARAMETER"}
 
 // hubDirectory is the hub's checkout that LTR8_HUB_HTTP names, or the one that

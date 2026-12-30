@@ -23,23 +23,24 @@ import (
 var wantSurface = []string{
 	"MediaType", "MediaType.Equal", "MediaType.MarshalText", "MediaType.Parameter", "MediaType.Parameters", "MediaType.String",
 	"MediaType.Subtype", "MediaType.Suffix", "MediaType.Type", "MediaType.UnmarshalText", "MediaTypeConstraint",
-	"MediaTypeConstraintAllowParameters", "MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
+	"MediaTypeConstraintError", "MediaTypeConstraintError.Constraint",
 	"MediaTypeConstraintError.Bound", "MediaTypeConstraintError.Count", "MediaTypeConstraintError.Error", "MediaTypeParserError", "MediaTypeConstraintMaxLength", "MediaTypeConstraintMinLength",
 	"MediaTypeConstraintSuffixes", "MediaTypeConstraintTypes",
-	"MediaTypeFormat", "MediaTypeFormat.AllowParameters", "MediaTypeFormat.Append", "MediaTypeFormat.AppendParts",
+	"MediaTypeFormat", "MediaTypeFormat.Append", "MediaTypeFormat.AppendParts",
 	"MediaTypeFormat.AppendString", "MediaTypeFormat.MaxLength", "MediaTypeFormat.MinLength", "MediaTypeFormat.Parse",
 	"MediaTypeFormat.ParseBytes", "MediaTypeFormat.ParseRange", "MediaTypeFormat.ParseString",
-	"MediaTypeFormat.ParseStringBytes", "MediaTypeFormat.ParseStringRange", "MediaTypeFormat.Suffixes",
+	"MediaTypeFormat.ParseStringBytes", "MediaTypeFormat.ParseStringRange", "MediaTypeFormat.RefuseParameters",
+	"MediaTypeFormat.Suffixes",
 	"MediaTypeFormat.TryParse", "MediaTypeFormat.TryParseBytes", "MediaTypeFormat.TryParseRange",
 	"MediaTypeFormat.TryParseString", "MediaTypeFormat.TryParseStringBytes", "MediaTypeFormat.TryParseStringRange",
 	"MediaTypeFormat.Types", "MediaTypeFormat.Valid", "MediaTypeFormat.ValidBytes", "MediaTypeFormat.ValidRange",
 	"MediaTypeFormat.Writable", "MediaTypeFormat.WritableParts", "MediaTypeFormat.WritableString",
-	"MediaTypeOptions", "MediaTypeOptions.AllowParameters", "MediaTypeOptions.MaxLength", "MediaTypeOptions.MinLength",
-	"MediaTypeOptions.ReadRefusal", "MediaTypeOptions.Suffixes", "MediaTypeOptions.Types", "MediaTypeOptions.WriteRefusal",
+	"MediaTypeOptions", "MediaTypeOptions.MaxLength", "MediaTypeOptions.MinLength",
+	"MediaTypeOptions.ReadRefusal", "MediaTypeOptions.RefuseParameters", "MediaTypeOptions.Suffixes", "MediaTypeOptions.Types", "MediaTypeOptions.WriteRefusal",
 	"MediaTypeReadRefusal", "MediaTypeValue", "MediaTypeWriteRefusal",
 	"MediaTypeReason",
 	"MediaTypeReasonDuplicateParameter", "MediaTypeReasonMediaRange", "MediaTypeReasonNoSlash",
-	"MediaTypeReasonNoValue", "MediaTypeReasonParameterName", "MediaTypeReasonQuotedCharacter",
+	"MediaTypeReasonNoValue", "MediaTypeReasonParameter", "MediaTypeReasonParameterName", "MediaTypeReasonQuotedCharacter",
 	"MediaTypeReasonQuotedPair", "MediaTypeReasonSeparator", "MediaTypeReasonSubtypeCharacter",
 	"MediaTypeReasonSubtypeLength", "MediaTypeReasonTrailingWhitespace", "MediaTypeReasonTypeCharacter",
 	"MediaTypeReasonTypeLength", "MediaTypeReasonUnclosedQuote", "MediaTypeSyntaxError",
@@ -121,7 +122,7 @@ var (
 	_ func(*mtf, string, int, int, int, int) bool                              = (*mtf).WritableParts
 	_ func(*mtf) int64                                                         = (*mtf).MinLength
 	_ func(*mtf) int64                                                         = (*mtf).MaxLength
-	_ func(*mtf) bool                                                          = (*mtf).AllowParameters
+	_ func(*mtf) bool                                                          = (*mtf).RefuseParameters
 	_ func(*mtf) ([]string, bool)                                              = (*mtf).Types
 	_ func(*mtf) ([]string, bool)                                              = (*mtf).Suffixes
 	_ func(*mtf, string, httpfield.MediaTypeValue[int]) (int, error)           = httpfield.ParseMediaTypeValue[int]
@@ -501,7 +502,8 @@ func TestTheKindOfEachName(t *testing.T) {
 	// Each constant is of its type, and not of the untyped string.
 	for _, c := range []any{httpfield.MediaTypeReasonNoSlash, httpfield.MediaTypeReasonMediaRange, httpfield.MediaTypeReasonTypeLength,
 		httpfield.MediaTypeReasonTypeCharacter, httpfield.MediaTypeReasonSubtypeLength, httpfield.MediaTypeReasonSubtypeCharacter,
-		httpfield.MediaTypeReasonTrailingWhitespace, httpfield.MediaTypeReasonSeparator, httpfield.MediaTypeReasonParameterName,
+		httpfield.MediaTypeReasonTrailingWhitespace, httpfield.MediaTypeReasonSeparator, httpfield.MediaTypeReasonParameter,
+		httpfield.MediaTypeReasonParameterName,
 		httpfield.MediaTypeReasonUnclosedQuote, httpfield.MediaTypeReasonQuotedPair, httpfield.MediaTypeReasonQuotedCharacter,
 		httpfield.MediaTypeReasonNoValue, httpfield.MediaTypeReasonDuplicateParameter} {
 		if reflect.TypeOf(c) != reflect.TypeFor[httpfield.MediaTypeReason]() {
@@ -509,7 +511,7 @@ func TestTheKindOfEachName(t *testing.T) {
 		}
 	}
 	for _, c := range []any{httpfield.MediaTypeConstraintMinLength, httpfield.MediaTypeConstraintMaxLength,
-		httpfield.MediaTypeConstraintAllowParameters, httpfield.MediaTypeConstraintTypes, httpfield.MediaTypeConstraintSuffixes} {
+		httpfield.MediaTypeConstraintTypes, httpfield.MediaTypeConstraintSuffixes} {
 		if reflect.TypeOf(c) != reflect.TypeFor[httpfield.MediaTypeConstraint]() {
 			t.Errorf("%v is a %T", c, c)
 		}
@@ -569,7 +571,7 @@ func TestTheKindOfEachName(t *testing.T) {
 			{"Bound", reflect.TypeFor[int64]()}}},
 		{reflect.TypeFor[httpfield.MediaTypeOptions](), []field{
 			{"MinLength", reflect.TypeFor[*int64]()}, {"MaxLength", reflect.TypeFor[*int64]()},
-			{"AllowParameters", reflect.TypeFor[*bool]()}, {"Types", reflect.TypeFor[[]string]()},
+			{"RefuseParameters", reflect.TypeFor[bool]()}, {"Types", reflect.TypeFor[[]string]()},
 			{"Suffixes", reflect.TypeFor[[]string]()},
 			{"ReadRefusal", reflect.TypeFor[httpfield.MediaTypeReadRefusal]()},
 			{"WriteRefusal", reflect.TypeFor[httpfield.MediaTypeWriteRefusal]()}}},
@@ -638,9 +640,9 @@ func TestTheKindOfEachName(t *testing.T) {
 		{reflect.TypeFor[httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type"}},
 		{reflect.TypeFor[*httpfield.MediaType](), []string{"Equal", "MarshalText", "Parameter", "Parameters", "String", "Subtype", "Suffix", "Type", "UnmarshalText"}},
 		{reflect.TypeFor[httpfield.MediaTypeFormat](), nil},
-		{reflect.TypeFor[*httpfield.MediaTypeFormat](), []string{"AllowParameters", "Append", "AppendParts", "AppendString",
+		{reflect.TypeFor[*httpfield.MediaTypeFormat](), []string{"Append", "AppendParts", "AppendString",
 			"MaxLength", "MinLength", "Parse", "ParseBytes", "ParseRange", "ParseString", "ParseStringBytes",
-			"ParseStringRange", "Suffixes", "TryParse", "TryParseBytes", "TryParseRange", "TryParseString",
+			"ParseStringRange", "RefuseParameters", "Suffixes", "TryParse", "TryParseBytes", "TryParseRange", "TryParseString",
 			"TryParseStringBytes", "TryParseStringRange", "Types", "Valid", "ValidBytes", "ValidRange", "Writable",
 			"WritableParts", "WritableString"}},
 		{reflect.TypeFor[*httpfield.MediaTypeSyntaxError](), []string{"Error"}},
