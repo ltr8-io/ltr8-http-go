@@ -139,6 +139,8 @@ The text is `type "/" subtype parameters`:
 - Parameters are RFC 9110's `*( OWS ";" OWS [ parameter ] )`: a `;` with spaces and tabs about it,
   and a parameter, `token "=" ( token / quoted-string )`, or nothing. So `text/plain;` and
   `text/plain;;a=b` are media types, and whitespace that ends the text after no `;` is refused.
+  Under the option `RefuseParameters` they are `*( OWS ";" OWS )`, so `text/plain;` and
+  `text/plain; ;` are still read (Options and the length of a text).
 - A parameter's name is RFC 9110's `token`, of any length, and not RFC 6838's `restricted-name`,
   which has no place for the `*` of `title*` and `name*0` (RFC 2231, RFC 8187). Such a name is a
   name, and its value is the text as written: nothing is joined or decoded.
@@ -157,11 +159,13 @@ surrogate has no bytes in Go, so this port does not ask the cases of one.
 ### What it refuses
 
 A text that is no media type gives a `*MediaTypeSyntaxError`, which `errors.AsType` or `errors.As`
-finds. Its `Reason` is one of fourteen, the same in every port of the project, and its `Index`
+finds. Its `Reason` is one of fifteen, the same in every port of the project, and its `Index`
 counts bytes from the start of the text given, and is -1 where the reason names none. A text that
 breaks two rules is refused for the first that this order meets: the `/`, a media range, the type by
 its length and then its characters, the subtype the same way, then each parameter from the left, a
 name that repeats an earlier one being found after its own value and before whatever follows it.
+Under `RefuseParameters` the first parameter is refused at its first character, before any fault of
+its own.
 
 | `MediaTypeReason` | What is wrong | `Index` |
 |---|---|---|
@@ -173,6 +177,7 @@ name that repeats an earlier one being found after its own value and before what
 | `MediaTypeReasonSubtypeCharacter` | as `TypeCharacter`, in the subtype | that character |
 | `MediaTypeReasonTrailingWhitespace` | the text ends in spaces or tabs after no `;` | the first of them |
 | `MediaTypeReasonSeparator` | a character other than `;` where a `;` or the end belongs | that character |
+| `MediaTypeReasonParameter` | under `RefuseParameters`, a parameter: after a `;` and the spaces and tabs that follow it, a character other than `;` | that character, the parameter's first |
 | `MediaTypeReasonParameterName` | a parameter that is not a token name followed by `=` | the first octet after the name's token characters, or the text's length |
 | `MediaTypeReasonUnclosedQuote` | a quoted value with no closing `"` | the opening `"` |
 | `MediaTypeReasonQuotedPair` | a `\` in a quoted value that no tab, space or visible ASCII character follows | the `\` |
@@ -291,7 +296,9 @@ writes a media type of at most 1,024 code points. **The one exception to the rul
 bound**: the canonical text may be shorter than the text read, so `Text/HTML ; a=b` under a
 `MinLength` of 14 is read, and the write of `text/html;a=b` is refused. `ParseString` and
 `AppendString` go both ways under every option. The zero `MediaType` is no media type, and its
-write is refused for `NO_SLASH` at -1, the refusal of its text, the empty one, after the length.
+write is refused for `NO_SLASH` at -1, the refusal of its text, the empty one, after the length. A
+media type with a parameter, written under `RefuseParameters`, is refused for `PARAMETER` at -1,
+after the length and before `Types` and `Suffixes`: the write names no index.
 
 `AppendParts` writes `text[from:to]` as it is, and judges it as the read of the range would. The
 parts must be where a read of the range finds them, since no read hands others: parts that are not
@@ -313,24 +320,23 @@ nothing.
 |---|---|---|
 | `MinLength`, a `*int64` | a text of at least this many code points, 0 or more | any length |
 | `MaxLength`, a `*int64` | a text of at most this many code points, 1 to 8,192 | 1,024 |
-| `AllowParameters`, a `*bool` | where false, a media type with no parameter; `text/plain;` has none | true |
+| `RefuseParameters`, a `bool` | where true, a media type with no parameter; `text/plain;` and `text/plain; ;` have none | false |
 | `Types`, a `[]string` | a media type whose type is one of the names, compared without ASCII case | any type |
 | `Suffixes`, a `[]string` | a subtype that is one of the names or ends in `+` and one of them, without case | any subtype |
 | `ReadRefusal`, a `MediaTypeReadRefusal` | the error of a refused read, made by the caller | the library's errors |
 | `WriteRefusal`, a `MediaTypeWriteRefusal` | the error of a refused write, made by the caller | the library's errors |
 
-An option is a pointer or a slice, and unset where it is `nil`: `0` and `false` are values a caller
-sets, and `new(int64(64))` writes one. A `Types` or `Suffixes` that is empty and not `nil` admits
+A length is a pointer, and a list a slice, each unset where it is `nil`: `0` is a value a caller
+sets, and `new(int64(64))` writes one. `RefuseParameters` is a plain `bool`, and its zero value,
+`false`, is the standard's reading. A `Types` or `Suffixes` that is empty and not `nil` admits
 nothing, and so it is refused, as is a `MinLength` below 0, a `MaxLength` below 1 or above 8,192, a
 `MinLength` above the maximum (which is 1,024 where none is set), a `Types` name that is no
 `restricted-name` and a `Suffixes` name that is none or holds a `+`. A list is a set: a name twice
-admits what it admits once. `AllowParameters` is the one option that is true where it is unset: it
-is the released name, which the family's rule for a boolean option breaks. ltr8-io/ltr8-http#56
-corrects it, and the new name is the hub's to give.
+admits what it admits once.
 
 **The error is not to be ignored**: the `*MediaTypeFormat` beside it is nil. A format keeps its own
 copy of the lists, and changing a list afterwards changes nothing. Its accessors, `MinLength()`,
-`MaxLength()`, `AllowParameters()`, `Types()` and `Suffixes()`, answer what holds in it, the
+`MaxLength()`, `RefuseParameters()`, `Types()` and `Suffixes()`, answer what holds in it, the
 defaults among it, so a format made again from them reads and writes as it does; `Types()` and
 `Suffixes()` answer a copy, and `false` where the option is unset. The zero `MediaTypeFormat` is
 none that a caller made, and panics where it is used.
@@ -343,8 +349,8 @@ standard's: RFC 9110 bounds no field value, and RFC 6838 only a name. A longer t
 of one's own.
 
 A `*MediaTypeConstraintError` holds the figure the text was held to as `Bound`, an `int64`: the
-`MinLength` or the `MaxLength` in code points, and -1 for `AllowParameters`, `Types` and
-`Suffixes`, which have none. Before it, `Count` holds the text's length in code points, of a read
+`MinLength` or the `MaxLength` in code points, and -1 for `Types` and `Suffixes`, which have
+none. Before it, `Count` holds the text's length in code points, of a read
 the text or the range read and of a write the text it would have written, and -1 where the
 constraint is no length. A caller who sets its own `MaxLength` tells by it which setting refused
 a text. A `*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a
@@ -352,16 +358,22 @@ a text. A `*MediaTypeSyntaxError` and a `*MediaTypeConstraintError` are each a
 by it, and a type switch over one has a `default`, since a later version may add a kind. The
 interface keeps its name of 1.0.0, and is the refusal of a write as of a read.
 
-A text that is a media type is then judged by `AllowParameters`, `Types` and `Suffixes` in that
-order, and the first it breaks is the refusal, a `*MediaTypeConstraintError` whose `Constraint` is
-that option's name:
+`RefuseParameters` changes what the grammar reads: the parameters are `*( OWS ";" OWS )`, every
+`;` and no parameter. A media type with a parameter is no text of the format, and is refused as its
+syntax, a `*MediaTypeSyntaxError` for `PARAMETER`, at the parameter's first character: the first
+after a `;` and the spaces and tabs that follow it that is no `;`. It is judged where the read meets
+the first parameter, after the type and the subtype and before any fault of the parameter's own, so
+`text/html; a` is refused for `PARAMETER` at 11, and not for `PARAMETER_NAME` at 12. It names no
+constraint. A text that is a media type is then judged by `Types` and `Suffixes` in that order, and
+the first it breaks is the refusal, a `*MediaTypeConstraintError` whose `Constraint` is that
+option's name:
 
 ```go
 format, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
-	MaxLength:       new(int64(256)),
-	AllowParameters: new(false),
-	Types:           []string{"application"},
-	Suffixes:        []string{"json"},
+	MaxLength:        new(int64(256)),
+	RefuseParameters: true,
+	Types:            []string{"application"},
+	Suffixes:         []string{"json"},
 })
 if err != nil {
 	panic(err)
@@ -373,11 +385,15 @@ for _, text := range texts {
 		fmt.Println(text, refusal.Constraint)
 		continue
 	}
+	if refusal, ok := errors.AsType[*httpfield.MediaTypeSyntaxError](err); ok {
+		fmt.Println(text, refusal.Reason, refusal.Index)
+		continue
+	}
 	fmt.Println(text, err)
 }
 // Output:
 // application/ld+json <nil>
-// application/json;a=b AllowParameters
+// application/json;a=b PARAMETER 17
 // text/json Types
 // application/xml Suffixes
 ```
@@ -394,10 +410,10 @@ was read or written, then the format that refused, then why:
 
 | Method | Reached by | Handed |
 |---|---|---|
-| `ReadRefusal.Syntax(text, from, to, f, reason, index)` | every read of a text that is no media type | the very string the read was given and the range; the index into it, -1 for `NO_SLASH` |
+| `ReadRefusal.Syntax(text, from, to, f, reason, index)` | every read of a text that is no media type, a parameter under `RefuseParameters` among them | the very string the read was given and the range; the index into it, -1 for `NO_SLASH` |
 | `ReadRefusal.Length(text, from, to, f, constraint, count, bound)` | every read of a text outside the lengths | the same, the code points of the range, counted for the call alone, and the bound in force |
-| `ReadRefusal.Constraint(text, from, to, f, constraint, slash, subtypeEnd)` | every read of a media type that `AllowParameters`, `Types` or `Suffixes` refuses | the same, and where the parts stand in the text, as a value function is handed them |
-| `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` and `AppendParts` of a text the read refuses, and `Append` of the zero `MediaType` | the caller's own string, or its range, or the empty text; the index into it |
+| `ReadRefusal.Constraint(text, from, to, f, constraint, slash, subtypeEnd)` | every read of a media type that `Types` or `Suffixes` refuses | the same, and where the parts stand in the text, as a value function is handed them |
+| `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` and `AppendParts` of a text the read refuses, `Append` of the zero `MediaType`, and `Append` of a media type with a parameter under `RefuseParameters` | the caller's own string, or its range, or the empty text, or the canonical text; the index into it, -1 of the zero `MediaType` and of `Append` under `RefuseParameters` |
 | `WriteRefusal.Length(f, constraint, count, bound)` | every write whose text is outside the lengths | no text: the count of the text it would write, and the bound |
 | `WriteRefusal.Constraint(text, f, constraint, slash, subtypeEnd)` | every write of a media type that an option refuses | the text it would write, and where its parts stand in it |
 
@@ -537,13 +553,15 @@ points and its `Bound`, both an `AcceptParserError`.
 | the zero `MediaTypeParser`, the parser beside an error | `StandardMediaType`; the format beside an error is nil |
 | `MediaTypeConstraintError.Bound`, an `int` | an `int64` |
 | `MediaTypeConstraintError{Constraint, Bound}` | `MediaTypeConstraintError{Constraint, Count, Bound}`: `Count` is new, before `Bound` |
+| `MediaTypeParserOptions{AllowParameters: new(false)}` | `MediaTypeOptions{RefuseParameters: true}` |
+| the `*MediaTypeConstraintError` of `MediaTypeConstraintAllowParameters` | the `*MediaTypeSyntaxError` of `MediaTypeReasonParameter`, at the parameter's first character, and -1 of a write |
 
 ### What `mime` reads
 
 The standard library's `mime.ParseMediaType`, read at Go 1.27.5 and run by `host_test.go`, takes
 texts that this library refuses, refuses texts that it reads, and reads others to another value. Of
-the 2,254 texts of the hub's suite that hold no option and no octet beyond UTF-8, this library reads
-1,039 and refuses 1,215; `mime` takes 330 of the 1,215, refuses 10 of the 1,039 and gives another
+the 2,265 texts of the hub's suite that hold no option and no octet beyond UTF-8, this library reads
+1,046 and refuses 1,219; `mime` takes 331 of the 1,219, refuses 12 of the 1,046 and gives another
 value for 97 of the rest.
 
 | Text | `mime` | This library |

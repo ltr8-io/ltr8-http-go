@@ -173,7 +173,7 @@ var (
 		return m
 	}()
 	optionParser = func() *httpfield.MediaTypeFormat {
-		p, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{AllowParameters: new(false),
+		p, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true,
 			Types: []string{"text", "image"}, Suffixes: []string{"json", "xml"}})
 		if err != nil {
 			panic(err)
@@ -188,7 +188,7 @@ var (
 // names.
 func TestValidOfARefusalAllocatesNothing(t *testing.T) {
 	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(4)), MaxLength: new(int64(8192)),
-		AllowParameters: new(false), Types: []string{"text"}, Suffixes: []string{"json"}})
+		RefuseParameters: true, Types: []string{"text"}, Suffixes: []string{"json"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,13 +236,13 @@ func TestValidOfARefusalAllocatesNothing(t *testing.T) {
 		}
 	}
 	for name, text := range map[string]string{
-		"MinLength":                "a/",
-		"MaxLength":                strings.Repeat("a", 8193),
-		"AllowParameters":          "text/json;a=b",
-		"Types":                    "image/json",
-		"Suffixes":                 "text/xml",
-		"AllowParameters, of many": "text/json" + fill(100),
-		"MaxLength of the default": "a/b;" + strings.Repeat("c", 1100) + "=d",
+		"MinLength":                 "a/",
+		"MaxLength":                 strings.Repeat("a", 8193),
+		"RefuseParameters":          "text/json;a=b",
+		"Types":                     "image/json",
+		"Suffixes":                  "text/xml",
+		"RefuseParameters, of many": "text/json" + fill(100),
+		"MaxLength of the default":  "a/b;" + strings.Repeat("c", 1100) + "=d",
 	} {
 		for entry, call := range map[string]func() bool{
 			"Parser.Valid": func() bool { return parser.Valid(text) }, "ValidMediaType": func() bool { return httpfield.StandardMediaType.Valid(text) },

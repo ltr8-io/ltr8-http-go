@@ -30,6 +30,11 @@ const (
 	// MediaTypeReasonSeparator: a character other than ";" where a ";" or the end belongs. The
 	// index is that character.
 	MediaTypeReasonSeparator MediaTypeReason = "SEPARATOR"
+	// MediaTypeReasonParameter: RefuseParameters is true, and a parameter stands after a ";" and
+	// the spaces and tabs that follow it: a character other than ";" there. The index is that
+	// character, the parameter's first, which is judged before any fault of the parameter's own.
+	// A write of a media type with a parameter is refused for it with the index -1.
+	MediaTypeReasonParameter MediaTypeReason = "PARAMETER"
 	// MediaTypeReasonParameterName: a parameter that is not a name of token characters followed by
 	// "=". The index is the first byte after the name's token characters, or the text's length
 	// where it ends there.
@@ -59,7 +64,9 @@ type MediaTypeSyntaxError struct {
 	// Reason is why the text is refused.
 	Reason MediaTypeReason
 	// Index counts bytes from the start of the text given, and the bytes before it are the text's,
-	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position.
+	// whatever they are. It is -1 for [MediaTypeReasonNoSlash], which names no position, and for
+	// [MediaTypeReasonParameter] of a write of a media type with a parameter under
+	// RefuseParameters, which names no index.
 	Index int
 }
 
@@ -72,6 +79,7 @@ var syntaxMessages = map[MediaTypeReason]string{
 	MediaTypeReasonSubtypeCharacter:   "a character that a subtype may not hold",
 	MediaTypeReasonTrailingWhitespace: `spaces or tabs end the text after no ";"`,
 	MediaTypeReasonSeparator:          `a character other than ";" where a ";" or the end belongs`,
+	MediaTypeReasonParameter:          "a parameter, which RefuseParameters refuses",
 	MediaTypeReasonParameterName:      `a parameter that is not a name followed by "="`,
 	MediaTypeReasonUnclosedQuote:      "a quoted value with no closing quote",
 	MediaTypeReasonQuotedPair:         `a "\" that no tab, space or visible ASCII character follows`,
@@ -104,9 +112,6 @@ const (
 	// MediaTypeConstraintMaxLength: the text holds more code points than MaxLength, or than 1,024
 	// where MaxLength is not set.
 	MediaTypeConstraintMaxLength MediaTypeConstraint = "MaxLength"
-	// MediaTypeConstraintAllowParameters: AllowParameters is false, and the media type has a
-	// parameter.
-	MediaTypeConstraintAllowParameters MediaTypeConstraint = "AllowParameters"
 	// MediaTypeConstraintTypes: the type is none of those in Types.
 	MediaTypeConstraintTypes MediaTypeConstraint = "Types"
 	// MediaTypeConstraintSuffixes: the subtype is none of those in Suffixes, and ends in none of
@@ -161,8 +166,6 @@ func (e *MediaTypeConstraintError) Error() string {
 			return "httpfield: the text is longer than MaxLength, which is " + strconv.FormatInt(e.Bound, 10) + " code points"
 		}
 		return "httpfield: the text is longer than MaxLength, in code points"
-	case MediaTypeConstraintAllowParameters:
-		return "httpfield: the media type holds a parameter, and AllowParameters is false"
 	case MediaTypeConstraintTypes:
 		return "httpfield: the type of the media type is none of Types"
 	case MediaTypeConstraintSuffixes:

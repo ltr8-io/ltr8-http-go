@@ -203,11 +203,12 @@ func scanName[T text](text T, from, to int, length, character MediaTypeReason) (
 func isOWS(b byte) bool { return b == ' ' || b == '\t' }
 
 // scan judges the syntax of a text that its length has passed, by the order of the contract's
-// section The reasons, and answers a reason and an index where it is refused. It allocates
-// nothing. The table finds a name that repeats an earlier one, in one step a name: its length is a
-// power of two, at least twice the number of parameters that the text can hold, and every slot of
-// it is zero when the scan starts.
-func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, index int) {
+// section The reasons, and answers a reason and an index where it is refused. Under refuse, the
+// option RefuseParameters, the grammar of the parameters is *( OWS ";" OWS ), and a parameter is
+// refused at its first character. It allocates nothing. The table finds a name that repeats an
+// earlier one, in one step a name: its length is a power of two, at least twice the number of
+// parameters that the text can hold, and every slot of it is zero when the scan starts.
+func scan[T text](text T, table []uint16, refuse bool) (sh shape, reason MediaTypeReason, index int) {
 	n := len(text)
 	slash := -1
 	for i := 0; i < n; i++ {
@@ -236,7 +237,7 @@ func scan[T text](text T, table []uint16) (sh shape, reason MediaTypeReason, ind
 		MediaTypeReasonSubtypeCharacter); reason != "" {
 		return sh, reason, index
 	}
-	ps, reason, index := scanParameters(text, subEnd, table, false)
+	ps, reason, index := scanParameters(text, subEnd, table, false, refuse)
 	if reason != "" {
 		return sh, reason, index
 	}
@@ -258,8 +259,10 @@ type parameters struct {
 // contract's section The reasons: each wholly before the next, a name that repeats an earlier one
 // found after its own value. Of a media range, weight is true, and a parameter named "q" in any
 // case is its weight, judged where it stands as any other and found in the table as any other, so
-// that a second one repeats it, but counted in neither count nor canonical.
-func scanParameters[T text](text T, p int, table []uint16, weight bool) (ps parameters, reason MediaTypeReason, index int) {
+// that a second one repeats it, but counted in neither count nor canonical. Where refuse is true a
+// parameter is refused for MediaTypeReasonParameter at its first character, before any fault of
+// its own; an empty one is none, and is read.
+func scanParameters[T text](text T, p int, table []uint16, weight, refuse bool) (ps parameters, reason MediaTypeReason, index int) {
 	n := len(text)
 	ps.weightName = -1
 	mask := uint32(len(table) - 1)
@@ -286,6 +289,8 @@ func scanParameters[T text](text T, p int, table []uint16, weight bool) (ps para
 		case text[r] == ';':
 			p = r
 			continue
+		case refuse:
+			return ps, MediaTypeReasonParameter, r
 		}
 
 		start := r
@@ -376,36 +381,36 @@ func scanParameters[T text](text T, p int, table []uint16, weight bool) (ps para
 // more than 8,192 octets holds a character beyond ASCII, which the scan refuses before it stores a
 // name that starts after it, so the largest table serves it. Each size is a function of its own, so
 // that a short text pays for a short table to clear, and none of them leaves the stack.
-func judge[T text](text T) (shape, MediaTypeReason, int) {
+func judge[T text](text T, refuse bool) (shape, MediaTypeReason, int) {
 	switch n := len(text); {
 	case n <= 128:
-		return judge128(text)
+		return judge128(text, refuse)
 	case n <= 1024:
-		return judge1024(text)
+		return judge1024(text, refuse)
 	default:
-		return judge8192(text)
+		return judge8192(text, refuse)
 	}
 }
 
 // The three are not inlined, and TestTheTablesAreNotInlined holds it. Inlined into judge, they
 // give every read a frame of 18,744 octets, whatever the text's length. The compiler does not
-// inline judge128 now, by one unit of cost, 81 where its limit is 80, so a small change to scan
-// could turn it on without a word.
+// inline judge128 now, by six units of cost, 86 where its limit is 80 on Go 1.26.0 and 1.27, so a
+// small change to scan could turn it on without a word.
 //
 //go:noinline
-func judge128[T text](text T) (shape, MediaTypeReason, int) {
+func judge128[T text](text T, refuse bool) (shape, MediaTypeReason, int) {
 	var table [128]uint16
-	return scan(text, table[:])
+	return scan(text, table[:], refuse)
 }
 
 //go:noinline
-func judge1024[T text](text T) (shape, MediaTypeReason, int) {
+func judge1024[T text](text T, refuse bool) (shape, MediaTypeReason, int) {
 	var table [1024]uint16
-	return scan(text, table[:])
+	return scan(text, table[:], refuse)
 }
 
 //go:noinline
-func judge8192[T text](text T) (shape, MediaTypeReason, int) {
+func judge8192[T text](text T, refuse bool) (shape, MediaTypeReason, int) {
 	var table [8192]uint16
-	return scan(text, table[:])
+	return scan(text, table[:], refuse)
 }

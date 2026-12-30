@@ -2,6 +2,7 @@ package httpfield_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -136,7 +137,6 @@ func TestAWriteUnderOptions(t *testing.T) {
 		text       string
 		constraint httpfield.MediaTypeConstraint
 	}{
-		{httpfield.MediaTypeOptions{AllowParameters: new(false)}, "text/html;charset=utf-8", httpfield.MediaTypeConstraintAllowParameters},
 		{httpfield.MediaTypeOptions{Types: *text}, "Image/PNG", httpfield.MediaTypeConstraintTypes},
 		{httpfield.MediaTypeOptions{Suffixes: *json}, "application/ld+xml", httpfield.MediaTypeConstraintSuffixes},
 		{httpfield.MediaTypeOptions{Suffixes: *json}, "application/jsonx", httpfield.MediaTypeConstraintSuffixes},
@@ -161,7 +161,8 @@ func TestAWriteUnderOptions(t *testing.T) {
 		text    string
 		written string
 	}{
-		{httpfield.MediaTypeOptions{Types: *text, AllowParameters: new(false)}, "TEXT/Plain", "text/plain"},
+		{httpfield.MediaTypeOptions{Types: *text, RefuseParameters: true}, "TEXT/Plain", "text/plain"},
+		{httpfield.MediaTypeOptions{Types: *text, RefuseParameters: true}, "TEXT/Plain ; ;", "text/plain"},
 		{httpfield.MediaTypeOptions{Suffixes: *json, MaxLength: new(int64(27))}, "application/LD+JSON ; a=\"b\"", "application/ld+json;a=b"},
 	} {
 		f, err := httpfield.NewMediaTypeFormat(tc.options)
@@ -213,5 +214,168 @@ func TestAWriteUnderOptions(t *testing.T) {
 		if c, count, bound := lengthOf(tc.err); c != tc.con || count != tc.count || bound != 3 {
 			t.Errorf("%s: %v, want %s of %d", tc.name, tc.err, tc.con, tc.count)
 		}
+	}
+}
+
+// writeSyntax records what a write's Syntax is handed, and makes the library's own error of it.
+type writeSyntax struct{ text *string }
+
+func (w writeSyntax) Syntax(text string, _ *httpfield.MediaTypeFormat, reason httpfield.MediaTypeReason, index int) error {
+	*w.text = text
+	return &httpfield.MediaTypeSyntaxError{Reason: reason, Index: index}
+}
+
+func (writeSyntax) Length(_ *httpfield.MediaTypeFormat, c httpfield.MediaTypeConstraint, count, bound int64) error {
+	return &httpfield.MediaTypeConstraintError{Constraint: c, Count: count, Bound: bound}
+}
+
+func (writeSyntax) Constraint(string, *httpfield.MediaTypeFormat, httpfield.MediaTypeConstraint, int, int) error {
+	return &httpfield.MediaTypeConstraintError{Constraint: "Constraint", Count: -1, Bound: -1}
+}
+
+// Under RefuseParameters a parameter is refused as the text's syntax, at its first character:
+// after a ";" and the spaces and tabs that follow it, before any fault of its own, and after a
+// fault of the type or the subtype and the length. An empty parameter is none. False reads as a
+// format of no option. A write of a media type with a parameter is refused for the same reason,
+// with no index, after the length and before Types and Suffixes; a write of a text and of parts
+// is refused as their read is, at the index.
+func TestAParameterUnderRefuseParameters(t *testing.T) {
+	refuse, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unset, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		text   string
+		reason httpfield.MediaTypeReason
+		index  int
+	}{
+		{"a/b;c=d", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b; c=d", httpfield.MediaTypeReasonParameter, 5},
+		{"a/b;\tc=d", httpfield.MediaTypeReasonParameter, 5},
+		{"a/b;;c=d", httpfield.MediaTypeReasonParameter, 5},
+		{"a/b; ;c=d", httpfield.MediaTypeReasonParameter, 6},
+		{"a/b ;c=d", httpfield.MediaTypeReasonParameter, 5},
+		{"a/b;=", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b;\"x\"", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b;c=d ", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b; c", httpfield.MediaTypeReasonParameter, 5},
+		{"a/b;\x01", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b;\u00e9=c", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b;c=d;c=e", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b c=d", httpfield.MediaTypeReasonSeparator, 4},
+		{"a/b;c=d,", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b\u00e9;c=d", httpfield.MediaTypeReasonSubtypeCharacter, 3},
+		{"a\u00e9/b;c=d", httpfield.MediaTypeReasonTypeCharacter, 1},
+		{"*/b;c=d", httpfield.MediaTypeReasonMediaRange, 0},
+		{"a/b;c=d ;", httpfield.MediaTypeReasonParameter, 4},
+		{"a/b; ", "", 0},
+		{"a/b;", "", 0},
+		{"a/b; ;", "", 0},
+		{"a/b ;\t; ", "", 0},
+	} {
+		_, err := refuse.Parse(tc.text)
+		if tc.reason == "" {
+			if err != nil || !refuse.Valid(tc.text) {
+				t.Errorf("%q under RefuseParameters: %v", tc.text, err)
+			}
+		} else if !isSyntax(err, tc.reason, tc.index) || refuse.Valid(tc.text) {
+			t.Errorf("%q under RefuseParameters: %v, want %s at %d", tc.text, err, tc.reason, tc.index)
+		}
+		_, plain := httpfield.StandardMediaType.Parse(tc.text)
+		if _, got := unset.Parse(tc.text); fmt.Sprint(got) != fmt.Sprint(plain) {
+			t.Errorf("%q under RefuseParameters false: %v, and of no option %v", tc.text, got, plain)
+		}
+		// A range of a larger text counts its index from the larger text's start.
+		whole := "x\u00e9" + tc.text + "y"
+		_, err = refuse.ParseRange(whole, 3, 3+len(tc.text))
+		if tc.reason != "" && !isSyntax(err, tc.reason, 3+tc.index) {
+			t.Errorf("%q in a range: %v", tc.text, err)
+		}
+	}
+	// A length is judged first.
+	short, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true, MaxLength: new(int64(6))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := short.Parse("a/b;c=d"); !isConstraint(err, httpfield.MediaTypeConstraintMaxLength) {
+		t.Errorf("a length after a parameter: %v", err)
+	}
+
+	// The write's order: the length, then a parameter, then Types.
+	ordered, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true, MaxLength: new(int64(9)),
+		Types: []string{"text"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		text string
+		want string
+	}{
+		{"a/b;c=dddd", "MaxLength"},
+		{"a/b;c=d", "PARAMETER"},
+		{"text/b;c=d", "MaxLength"},
+		{"text/b;c", "PARAMETER"},
+		{"a/b", "Types"},
+		{"text/b", ""},
+	} {
+		m, err := httpfield.StandardMediaType.Parse(tc.text)
+		if tc.want == "PARAMETER" && tc.text == "text/b;c" {
+			// No value: the write of the text is refused as its read is.
+			out, err := ordered.AppendString([]byte("x"), tc.text)
+			if string(out) != "x" || !isSyntax(err, httpfield.MediaTypeReasonParameter, 7) || ordered.WritableString(tc.text) {
+				t.Errorf("AppendString of %q: %q, %v", tc.text, out, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := ordered.Append([]byte("x"), m)
+		var got string
+		switch e := err.(type) {
+		case nil:
+			got = ""
+		case *httpfield.MediaTypeSyntaxError:
+			got = string(e.Reason)
+			if e.Index != -1 {
+				t.Errorf("the write of %q names the index %d", tc.text, e.Index)
+			}
+		case *httpfield.MediaTypeConstraintError:
+			got = string(e.Constraint)
+		}
+		if got != tc.want || ordered.Writable(m) != (tc.want == "") || (tc.want != "") != (string(out) == "x") {
+			t.Errorf("the write of %q: %q, %v, want %s", tc.text, out, err, tc.want)
+		}
+	}
+	// A caller's write refusal is handed the canonical text, the reason and -1.
+	var handed string
+	called, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true,
+		WriteRefusal: writeSyntax{&handed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := called.Append(nil, mustParse(t, "Text/HTML ; A=B")); !isSyntax(err, httpfield.MediaTypeReasonParameter, -1) ||
+		handed != "text/html;a=B" {
+		t.Errorf("a caller's write refusal: %v, handed %q", err, handed)
+	}
+	// AppendString and AppendParts are refused as their read is, at the parameter's first
+	// character, and AppendParts counts the index of the library's own error from the text's start.
+	const parts = "zz text/html ; a=b"
+	if _, err := refuse.AppendParts(nil, parts, 3, len(parts), 7, 12); !isSyntax(err, httpfield.MediaTypeReasonParameter, 15) {
+		t.Errorf("AppendParts: %v", err)
+	}
+	if _, err := called.AppendParts(nil, parts, 3, len(parts), 7, 12); !isSyntax(err, httpfield.MediaTypeReasonParameter, 12) ||
+		handed != "text/html ; a=b" {
+		t.Errorf("AppendParts through a caller's refusal: %v, handed %q", err, handed)
+	}
+	if _, err := refuse.AppendString(nil, "text/html ; a=b"); !isSyntax(err, httpfield.MediaTypeReasonParameter, 12) {
+		t.Errorf("AppendString: %v", err)
+	}
+	if _, err := refuse.Append(nil, mustParse(t, "text/html;")); err != nil {
+		t.Errorf("a media type of no parameter: %v", err)
 	}
 }

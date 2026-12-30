@@ -15,9 +15,8 @@ const (
 
 // MediaTypeOptions are what a [MediaTypeFormat] is made of: the length of a text in code points,
 // the options on the media type, and the two refusals. The zero MediaTypeOptions are the
-// standard's reading with the library's errors, which is [StandardMediaType]. An option is unset
-// where it is nil, since 0 and false are values a caller sets; a caller writes a length as
-// new(int64(8192)).
+// standard's reading with the library's errors, which is [StandardMediaType]. A length is unset
+// where it is nil, since 0 is a value a caller sets; a caller writes one as new(int64(8192)).
 type MediaTypeOptions struct {
 	// MinLength admits a text of at least this many code points, 0 or more. Unset admits any
 	// length.
@@ -25,9 +24,11 @@ type MediaTypeOptions struct {
 	// MaxLength admits a text of at most this many code points, 1 to 8,192. Unset is 1,024. A text
 	// is judged by its length before it is parsed. Each ill-formed subpart of UTF-8 is one.
 	MaxLength *int64
-	// AllowParameters, where false, admits a media type with no parameter alone. A text such as
-	// "text/plain;" holds none. Unset is true.
-	AllowParameters *bool
+	// RefuseParameters, where true, admits a media type with no parameter alone, and refuses one
+	// with a parameter as its syntax, for [MediaTypeReasonParameter] at the parameter's first
+	// character. A text such as "text/plain;" or "text/plain; ;" holds none. False is the
+	// standard's reading.
+	RefuseParameters bool
 	// Types admits a media type whose type is one of these names, compared without ASCII case.
 	// Each is a restricted-name. Unset is nil, and a list that is empty and not nil admits
 	// nothing, so no format is made.
@@ -108,7 +109,7 @@ func NewMediaTypeFormat(o MediaTypeOptions) (*MediaTypeFormat, error) {
 	if f.min > f.max {
 		return nil, fmt.Errorf("httpfield: MinLength is %d, above the MaxLength, %d", f.min, f.max)
 	}
-	f.noParams = o.AllowParameters != nil && !*o.AllowParameters
+	f.noParams = o.RefuseParameters
 	var err error
 	if f.typeSet, err = nameSet("Types", o.Types, false); err != nil {
 		return nil, err
@@ -165,11 +166,11 @@ func (f *MediaTypeFormat) MaxLength() int64 {
 	return f.max
 }
 
-// AllowParameters answers whether a media type may hold a parameter: true unless it was given
-// false.
-func (f *MediaTypeFormat) AllowParameters() bool {
+// RefuseParameters answers whether a media type with a parameter is refused: false unless it was
+// given true.
+func (f *MediaTypeFormat) RefuseParameters() bool {
 	f.check()
-	return !f.noParams
+	return f.noParams
 }
 
 // Types answers the types admitted, as they were given, and false where none was given and every
@@ -222,8 +223,8 @@ type MediaTypeReadRefusal interface {
 	// is the format's MinLength or MaxLength, which the constraint names.
 	Length(text string, from, to int, f *MediaTypeFormat, constraint MediaTypeConstraint, count, bound int64) error
 	// Constraint is the error for text[from:to], a media type whose type is text[from:slash] and
-	// whose subtype is text[slash+1:subtypeEnd], which breaks the constraint: the first of
-	// AllowParameters, Types and Suffixes it breaks, and never a length.
+	// whose subtype is text[slash+1:subtypeEnd], which breaks the constraint: the first of Types
+	// and Suffixes it breaks, and never a length.
 	Constraint(text string, from, to int, f *MediaTypeFormat, constraint MediaTypeConstraint, slash, subtypeEnd int) error
 }
 
@@ -237,14 +238,15 @@ type MediaTypeWriteRefusal interface {
 	// index into text, counted from its start, or -1. Of [MediaTypeFormat.AppendString] it is the
 	// caller's own string, and of [MediaTypeFormat.AppendParts] the range of the parts. Of
 	// [MediaTypeFormat.Append] it is the empty text of the zero MediaType, which is no media type,
-	// refused for [MediaTypeReasonNoSlash].
+	// refused for [MediaTypeReasonNoSlash], or the canonical text of a media type with a parameter
+	// under RefuseParameters, refused for [MediaTypeReasonParameter]; the index of each is -1.
 	Syntax(text string, f *MediaTypeFormat, reason MediaTypeReason, index int) error
 	// Length is the error for a write whose text the constraint, MinLength or MaxLength, refuses,
 	// of any write. It is handed no text: the count is the length in code points of the text the
 	// write would append, and the bound the format's MinLength or MaxLength.
 	Length(f *MediaTypeFormat, constraint MediaTypeConstraint, count, bound int64) error
 	// Constraint is the error for text, a media type whose type is text[:slash] and whose subtype
-	// ends at subtypeEnd, which breaks the constraint: AllowParameters, Types or Suffixes. The text
+	// ends at subtypeEnd, which breaks the constraint: Types or Suffixes. The text
 	// is the caller's of AppendString and AppendParts, and the canonical text of Append.
 	Constraint(text string, f *MediaTypeFormat, constraint MediaTypeConstraint, slash, subtypeEnd int) error
 }
@@ -261,7 +263,8 @@ type judged struct {
 func (j judged) ok() bool { return j.constraint == "" && j.reason == "" }
 
 // assess says why a text is refused, in the contract's order: its length in code points first,
-// read no further than the answer needs, then its syntax, then the options on the media type.
+// read no further than the answer needs, then its syntax, RefuseParameters with it, then the
+// options on the media type.
 func assess[T text](f *MediaTypeFormat, part T) judged {
 	f.check()
 	switch {
@@ -270,22 +273,20 @@ func assess[T text](f *MediaTypeFormat, part T) judged {
 	case longerThan(part, f.max):
 		return judged{constraint: MediaTypeConstraintMaxLength}
 	}
-	sh, reason, index := judge(part)
+	sh, reason, index := judge(part, f.noParams)
 	if reason != "" {
 		return judged{reason: reason, index: index}
 	}
-	if c, bad := violation(f, part[:sh.slash], part[sh.slash+1:sh.subEnd], sh.parameters); bad {
+	if c, bad := violation(f, part[:sh.slash], part[sh.slash+1:sh.subEnd]); bad {
 		return judged{constraint: c, sh: sh}
 	}
 	return judged{sh: sh}
 }
 
-// violation judges the type and the subtype of a media type, in any case, and the number of its
-// parameters, by the options AllowParameters, Types and Suffixes, in that order.
-func violation[T text](f *MediaTypeFormat, typ, sub T, parameters int) (MediaTypeConstraint, bool) {
+// violation judges the type and the subtype of a media type, in any case, by the options Types
+// and Suffixes, in that order.
+func violation[T text](f *MediaTypeFormat, typ, sub T) (MediaTypeConstraint, bool) {
 	switch {
-	case f.noParams && parameters > 0:
-		return MediaTypeConstraintAllowParameters, true
 	case f.typeSet != nil && !inSet(f.typeSet, typ):
 		return MediaTypeConstraintTypes, true
 	case f.suffixSet != nil:
@@ -304,8 +305,8 @@ func violation[T text](f *MediaTypeFormat, typ, sub T, parameters int) (MediaTyp
 	return "", false
 }
 
-func (f *MediaTypeFormat) violation(typ, sub string, parameters int) (MediaTypeConstraint, bool) {
-	return violation(f, typ, sub, parameters)
+func (f *MediaTypeFormat) violation(typ, sub string) (MediaTypeConstraint, bool) {
+	return violation(f, typ, sub)
 }
 
 // inSet reports whether name, in lower case, is in set. The name is folded into a buffer on the
@@ -442,8 +443,9 @@ func tryParseString[T text](f *MediaTypeFormat, text T, from, to int) (string, b
 // parameter named twice and a media range such as "*/*" are refused.
 //
 // A text whose length breaks MinLength or MaxLength is refused first, before any of it is parsed;
-// then a text that is no media type, for the first fault in the contract's order; then a media
-// type that an option refuses, in the order AllowParameters, Types and Suffixes. The refusal is the
+// then a text that is no media type, for the first fault in the contract's order, a parameter
+// under RefuseParameters among them; then a media type that an option refuses, in the order Types
+// and Suffixes. The refusal is the
 // format's MediaTypeReadRefusal's, by default a [*MediaTypeConstraintError] or a
 // [*MediaTypeSyntaxError], and the value beside it is the zero MediaType. The text is read as the
 // octets that it holds, whether or not they are UTF-8, and an index counts them.
@@ -606,8 +608,8 @@ func TryParseMediaTypeValueBytes[V any](f *MediaTypeFormat, text []byte, from, t
 
 // assessValue judges the write of a media type, its canonical text of n code points, as a read of
 // that text would judge it: its length, then the zero MediaType, whose text is empty and no media
-// type, then the options. Every octet of a canonical text is ASCII, so its octets are its code
-// points.
+// type, then a parameter under RefuseParameters, then the options. Every octet of a canonical text
+// is ASCII, so its octets are its code points.
 func (f *MediaTypeFormat) assessValue(m MediaType) judged {
 	f.check()
 	n := int64(len(m.text))
@@ -618,9 +620,11 @@ func (f *MediaTypeFormat) assessValue(m MediaType) judged {
 		return judged{constraint: MediaTypeConstraintMaxLength}
 	case m.text == "":
 		return judged{reason: MediaTypeReasonNoSlash, index: -1}
+	case f.noParams && len(m.params) > 0:
+		return judged{reason: MediaTypeReasonParameter, index: -1}
 	}
 	sh := shape{slash: m.slash, subEnd: m.subEnd}
-	if c, bad := f.violation(m.Type(), m.Subtype(), len(m.params)); bad {
+	if c, bad := f.violation(m.Type(), m.Subtype()); bad {
 		return judged{constraint: c, sh: sh}
 	}
 	return judged{sh: sh}
@@ -630,10 +634,11 @@ func (f *MediaTypeFormat) assessValue(m MediaType) judged {
 // longer slice: the type, "/", the subtype, and each parameter in ascending order of its name, ";",
 // the name, "=" and the value as a token where it is one and quoted otherwise, all in lower case
 // but the values, charset's apart, with no whitespace. The format's read reads it back to an equal
-// media type. The text is judged as that read would judge it: its length first, then the options,
-// through the MediaTypeWriteRefusal. The zero MediaType, whose text is the empty one, is refused
-// for [MediaTypeReasonNoSlash]. A refused write answers dst unchanged, with nothing written past
-// its length either, and the refusal's error.
+// media type. The text is judged as that read would judge it: its length first, then its syntax,
+// then the options, through the MediaTypeWriteRefusal. The zero MediaType, whose text is the empty
+// one, is refused for [MediaTypeReasonNoSlash], and a media type with a parameter under
+// RefuseParameters for [MediaTypeReasonParameter], each with the index -1. A refused write answers
+// dst unchanged, with nothing written past its length either, and the refusal's error.
 //
 // A media type that the format reads is one that it writes, for every option but the length: the
 // canonical text may be shorter than MinLength, though the text read was not.

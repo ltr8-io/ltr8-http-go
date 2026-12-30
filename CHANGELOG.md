@@ -13,15 +13,30 @@ What a caller of 1.0.0 loses:
 
 - `ParseMediaType` and `ValidMediaType`; `NewMediaTypeParser`, `MediaTypeParser` with its `Parse`,
   `Valid` and `Violation`, and `MediaTypeParserOptions`.
+- The option `AllowParameters`, a `*bool` that was true where unset, with no alias and nothing
+  deprecated, and with it the constraint `MediaTypeConstraintAllowParameters` and its message
+  (ltr8-io/ltr8-http#56). A format of no option reads as 1.0.0's parser of no option did: a
+  parameter is read. A caller who set `AllowParameters` to `false` sets `RefuseParameters` to
+  `true`, and where it caught the `*MediaTypeConstraintError` of `AllowParameters` it catches the
+  `*MediaTypeSyntaxError` and matches `MediaTypeReasonParameter`, whose `Index` is the parameter's
+  first character, and -1 of a write.
 
 What it gains:
 
 - `MediaTypeFormat`, used as a `*MediaTypeFormat`: one immutable value that reads a media type and
   writes one, made by `NewMediaTypeFormat` from `MediaTypeOptions`: `MinLength` and `MaxLength`,
-  each an `*int64`, `AllowParameters`, `Types`, `Suffixes`, and `ReadRefusal` and `WriteRefusal`.
-  `StandardMediaType` is the format of no option. `MinLength()`, `MaxLength()`,
-  `AllowParameters()`, `Types()` and `Suffixes()` answer what holds in a format, the defaults among
-  it.
+  each an `*int64`, `RefuseParameters`, a `bool`, `Types`, `Suffixes`, and `ReadRefusal` and
+  `WriteRefusal`. `StandardMediaType` is the format of no option. `MinLength()`, `MaxLength()`,
+  `RefuseParameters()`, `Types()` and `Suffixes()` answer what holds in a format, the defaults
+  among it.
+- `RefuseParameters`, false where unset, which is the standard's reading. Where it is true a media
+  type with a parameter is no text of the format, refused as its syntax for the new reason
+  `MediaTypeReasonParameter`, `PARAMETER`, at the parameter's first character, after a `;` and the
+  spaces and tabs that follow it, before any fault of the parameter's own; an empty parameter is
+  none, so `a/b;` and `a/b; ;` are read. A length refusal and a fault of the type or the subtype
+  come first. A write of a media type with a parameter under it is refused for `PARAMETER` with
+  the index -1, after the length and before `Types` and `Suffixes`. The media range and `Accept`
+  take no such option. A media type has fifteen reasons.
 - Its reads, each of a `string`, a range of one and a range of a `[]byte`: `Parse`, `ParseRange`
   and `ParseBytes`; `TryParse` and its two, which answer `false` and make no error where the read
   refuses; `ParseString` and its two, which answer the text as given, judged as `Parse` judges it,
@@ -94,7 +109,7 @@ ltr8-io/ltr8-http@adb5e5b (ltr8-io/ltr8-http#52, ltr8-io/ltr8-http#53):
   `q` is its parameter like any other.
 
 The tests ask the suite through the reader of version 3 of the case format, pinned at
-ltr8-io/ltr8-http at `b81f1a3`; no answer of the library changes with it.
+ltr8-io/ltr8-http at `9faa4a5`, which states `refuse_parameters` in place of `allow_parameters`.
 
 ## 1.0.0 - 2026-12-17
 

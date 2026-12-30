@@ -423,7 +423,7 @@ func TestTheWriteRule(t *testing.T) {
 			o.MaxLength = new(30 + r.Int64N(30))
 		}
 		if r.IntN(4) == 0 {
-			o.AllowParameters = new(false)
+			o.RefuseParameters = true
 		}
 		if r.IntN(3) == 0 {
 			o.Types = []string{names[r.IntN(3)]}
@@ -464,6 +464,11 @@ func TestTheWriteRule(t *testing.T) {
 		if plain, err := httpfield.StandardMediaType.Parse(text); err == nil {
 			_, wantErr := f.Parse(plain.String())
 			_, gotErr := f.Append(nil, plain)
+			// A write names no index: a parameter that the read refuses at its first character is
+			// refused by the write for the same reason, at -1.
+			if refusal, ok := wantErr.(*httpfield.MediaTypeSyntaxError); ok && refusal.Reason == httpfield.MediaTypeReasonParameter {
+				wantErr = &httpfield.MediaTypeSyntaxError{Reason: refusal.Reason, Index: -1}
+			}
 			if fmt.Sprint(wantErr) != fmt.Sprint(gotErr) || f.Writable(plain) != (gotErr == nil) {
 				t.Fatalf("%d: %q under %+v: the write of %q is %v, and its read %v", i, text, o, plain, gotErr, wantErr)
 			}

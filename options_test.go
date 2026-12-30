@@ -184,10 +184,13 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 			t.Errorf("Suffixes %q: %v", text, got)
 		}
 	}
-	// A text is judged first by its syntax, and then by AllowParameters, Types and Suffixes in
-	// that order.
-	all := httpfield.MediaTypeOptions{AllowParameters: new(false), Types: []string{"image"}, Suffixes: []string{"json"}}
-	for text, want := range map[string]httpfield.MediaTypeConstraint{"text/x;a=b": httpfield.MediaTypeConstraintAllowParameters,
+	// A text is judged first by its syntax, a parameter under RefuseParameters among it, and then
+	// by Types and Suffixes in that order.
+	all := httpfield.MediaTypeOptions{RefuseParameters: true, Types: []string{"image"}, Suffixes: []string{"json"}}
+	if err := read(all, "text/x;a=b"); !isSyntax(err, httpfield.MediaTypeReasonParameter, 7) {
+		t.Errorf("a parameter under RefuseParameters: %v", err)
+	}
+	for text, want := range map[string]httpfield.MediaTypeConstraint{
 		"text/x": httpfield.MediaTypeConstraintTypes, "image/x": httpfield.MediaTypeConstraintSuffixes} {
 		if err := read(all, text); !isConstraint(err, want) {
 			t.Errorf("%q: %v, want %s", text, err, want)
@@ -196,14 +199,16 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 	if err := read(all, "image/x+json"); err != nil {
 		t.Error(err)
 	}
-	if err := read(all, "image/x;"); err == nil || !isConstraint(err, httpfield.MediaTypeConstraintSuffixes) {
-		t.Errorf("a media type with an empty parameter holds none: %v", err)
+	for _, text := range []string{"image/x;", "image/x; ;", "image/x ;\t; "} {
+		if err := read(all, text); !isConstraint(err, httpfield.MediaTypeConstraintSuffixes) {
+			t.Errorf("%q: a media type of empty parameters holds none: %v", text, err)
+		}
 	}
-	if err := read(all, "*/x;a"); err == nil || isConstraint(err, httpfield.MediaTypeConstraintAllowParameters) {
+	if err := read(all, "*/x;a"); !isSyntax(err, httpfield.MediaTypeReasonMediaRange, 0) {
 		t.Errorf("a text that is no media type is refused for that first: %v", err)
 	}
-	// AllowParameters true is the default.
-	if err := read(httpfield.MediaTypeOptions{AllowParameters: new(true)}, "a/b;c=d"); err != nil {
+	// RefuseParameters false is the default, and reads as a format of no option.
+	if err := read(httpfield.MediaTypeOptions{RefuseParameters: false}, "a/b;c=d"); err != nil {
 		t.Error(err)
 	}
 }
@@ -211,16 +216,16 @@ func TestWhatTheOptionsAdmit(t *testing.T) {
 // A parser keeps its own copy of the lists, and none of the caller's pointers.
 func TestNothingOfTheCallerIsKept(t *testing.T) {
 	types, suffixes := []string{"text", "image"}, []string{"json", "xml"}
-	minLength, maxLength, allow := int64(3), int64(20), false
+	minLength, maxLength := int64(3), int64(20)
 	parser, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{
-		MinLength: &minLength, MaxLength: &maxLength, AllowParameters: &allow, Types: types, Suffixes: suffixes})
+		MinLength: &minLength, MaxLength: &maxLength, RefuseParameters: true, Types: types, Suffixes: suffixes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The caller changes each thing it gave, the first and the last of a list among them.
 	types[0], types[1] = "audio", "video"
 	suffixes[0], suffixes[1] = "yaml", "zip"
-	minLength, maxLength, allow = 100, 100, true
+	minLength, maxLength = 100, 100
 	for text, want := range map[string]bool{"text/a+json": true, "image/a+xml": true, "audio/a+yaml": false, "video/a+zip": false,
 		"text/a+json;a=b": false, "text/a+jsonxxxxxxxxxxxxxxxxxxxxx": false} {
 		if got := parser.Valid(text); got != want {
@@ -258,10 +263,10 @@ func TestZeroValues(t *testing.T) {
 		}
 		types, hasTypes := f.Types()
 		suffixes, hasSuffixes := f.Suffixes()
-		if f.MinLength() != 0 || f.MaxLength() != 1024 || !f.AllowParameters() || hasTypes || types != nil ||
+		if f.MinLength() != 0 || f.MaxLength() != 1024 || f.RefuseParameters() || hasTypes || types != nil ||
 			hasSuffixes || suffixes != nil {
 			t.Errorf("the format of no option holds %d, %d, %v, %q, %q", f.MinLength(), f.MaxLength(),
-				f.AllowParameters(), types, suffixes)
+				f.RefuseParameters(), types, suffixes)
 		}
 	}
 	var zero httpfield.MediaTypeFormat
@@ -308,10 +313,10 @@ func TestZeroValues(t *testing.T) {
 // the error is nil, which reads nothing, and never a format of the options that came before.
 func TestTheFormatBesideARefusalIsNil(t *testing.T) {
 	sets := map[string]httpfield.MediaTypeOptions{
-		"MaxLength":       {MaxLength: new(int64(8192))},
-		"MinLength":       {MinLength: new(int64(1))},
-		"AllowParameters": {AllowParameters: new(false)},
-		"all of them":     {MinLength: new(int64(2)), MaxLength: new(int64(8192)), AllowParameters: new(false), Types: []string{"text"}},
+		"MaxLength":        {MaxLength: new(int64(8192))},
+		"MinLength":        {MinLength: new(int64(1))},
+		"RefuseParameters": {RefuseParameters: true},
+		"all of them":      {MinLength: new(int64(2)), MaxLength: new(int64(8192)), RefuseParameters: true, Types: []string{"text"}},
 	}
 	refusals := map[string]func(o *httpfield.MediaTypeOptions){
 		"empty Types":       func(o *httpfield.MediaTypeOptions) { o.Types = []string{} },
@@ -337,15 +342,15 @@ func TestTheFormatBesideARefusalIsNil(t *testing.T) {
 func TestTheAccessorsAnswerWhatHolds(t *testing.T) {
 	types, suffixes := []string{"Text", "image"}, []string{"JSON"}
 	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(int64(3)), MaxLength: new(int64(40)),
-		AllowParameters: new(false), Types: types, Suffixes: suffixes})
+		RefuseParameters: true, Types: types, Suffixes: suffixes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gotTypes, hasTypes := f.Types()
 	gotSuffixes, hasSuffixes := f.Suffixes()
-	if f.MinLength() != 3 || f.MaxLength() != 40 || f.AllowParameters() || !hasTypes || !hasSuffixes ||
+	if f.MinLength() != 3 || f.MaxLength() != 40 || !f.RefuseParameters() || !hasTypes || !hasSuffixes ||
 		!reflect.DeepEqual(gotTypes, types) || !reflect.DeepEqual(gotSuffixes, suffixes) {
-		t.Fatalf("%d %d %v %q %q", f.MinLength(), f.MaxLength(), f.AllowParameters(), gotTypes, gotSuffixes)
+		t.Fatalf("%d %d %v %q %q", f.MinLength(), f.MaxLength(), f.RefuseParameters(), gotTypes, gotSuffixes)
 	}
 	// What an accessor answers is the caller's own: a change to it changes nothing of the format.
 	gotTypes[0], gotSuffixes[0] = "audio", "xml"
@@ -353,7 +358,7 @@ func TestTheAccessorsAnswerWhatHolds(t *testing.T) {
 		t.Errorf("a change to what Types answered changed the format: %q", again)
 	}
 	again, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MinLength: new(f.MinLength()),
-		MaxLength: new(f.MaxLength()), AllowParameters: new(f.AllowParameters()), Types: types, Suffixes: suffixes})
+		MaxLength: new(f.MaxLength()), RefuseParameters: f.RefuseParameters(), Types: types, Suffixes: suffixes})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ func constraintOf(t testing.TB, f *httpfield.MediaTypeFormat, m httpfield.MediaT
 	types, _ := f.Types()
 	suffixes, _ := f.Suffixes()
 	judge, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{MaxLength: new(int64(8192)),
-		AllowParameters: new(f.AllowParameters()), Types: types, Suffixes: suffixes})
+		Types: types, Suffixes: suffixes})
 	if err != nil {
 		t.Fatal(err)
 	}

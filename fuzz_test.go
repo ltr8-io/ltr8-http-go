@@ -41,7 +41,7 @@ func FuzzRead(f *testing.F) {
 			options.MaxLength = new(int64(max))
 		}
 		if set&4 != 0 {
-			options.AllowParameters = new(false)
+			options.RefuseParameters = true
 		}
 		if set&8 != 0 {
 			options.Types = []string{"text", "A"}
@@ -64,7 +64,7 @@ func FuzzRead(f *testing.F) {
 			return
 		}
 		got, err := parser.Parse(text)
-		want := second(text)
+		want := secondUnder(text, set&4 != 0)
 		switch {
 		case points(text) < lo:
 			if !isConstraint(err, httpfield.MediaTypeConstraintMinLength) {

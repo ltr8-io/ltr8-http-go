@@ -62,9 +62,9 @@ func TestNoQuietJudgementReadsATextThatTheOptionsRefuse(t *testing.T) {
 		{"past four times the upper bound", 4*8192 + 1, httpfield.MediaTypeOptions{MaxLength: new(int64(8192))}, false},
 		{"past four times the default, a least set", 4097, httpfield.MediaTypeOptions{MinLength: new(int64(8))}, false},
 		{"below a least", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), MaxLength: new(int64(64))}, false},
-		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64)), AllowParameters: new(false),
+		{"past four times a maximum, with every other option", 257, httpfield.MediaTypeOptions{MaxLength: new(int64(64)), RefuseParameters: true,
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false},
-		{"below a least, with every other option", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), AllowParameters: new(false),
+		{"below a least, with every other option", 7, httpfield.MediaTypeOptions{MinLength: new(int64(8)), RefuseParameters: true,
 			Types: []string{"text"}, Suffixes: []string{"json"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

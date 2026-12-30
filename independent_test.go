@@ -66,7 +66,12 @@ func secondName(name string, from int, length, character string) (string, int) {
 }
 
 // second reads text by the contract's order.
-func second(text string) reading {
+func second(text string) reading { return secondUnder(text, false) }
+
+// secondUnder reads text by the contract's order, and under refuse, the option RefuseParameters,
+// refuses a parameter at its first character: whatever stands after a ";" and its spaces and tabs
+// that is no ";".
+func secondUnder(text string, refuse bool) reading {
 	fail := func(reason string, index int) reading { return reading{reason: reason, index: index} }
 	slash := strings.Index(text, "/")
 	if slash < 0 {
@@ -108,6 +113,9 @@ func second(text string) reading {
 		}
 		if text[pos] == ';' {
 			continue
+		}
+		if refuse {
+			return fail("PARAMETER", pos)
 		}
 		name := tcharRun.FindString(text[pos:])
 		at := pos
@@ -190,9 +198,45 @@ func secondSuffix(sub string) (string, bool) {
 	return sub[i+1:], true
 }
 
-// compare asks the library and the second reading the same text, with no option, and says where
-// they part.
+// refusing is the format of RefuseParameters alone.
+var refusing = func() *httpfield.MediaTypeFormat {
+	f, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{RefuseParameters: true})
+	if err != nil {
+		panic(err)
+	}
+	return f
+}()
+
+// compareRefusing asks a format of RefuseParameters and the second reading under it the same text,
+// and says where they part.
+func compareRefusing(text string) error {
+	if points(text) > 1024 {
+		return nil
+	}
+	want := secondUnder(text, true)
+	_, err := refusing.Parse(text)
+	if refusing.Valid(text) != (err == nil) {
+		return fmt.Errorf("under RefuseParameters Valid answers %v, and Parse %v", !(err == nil), err)
+	}
+	if want.reason == "" {
+		if err != nil {
+			return fmt.Errorf("under RefuseParameters refused: %w", err)
+		}
+		return nil
+	}
+	refusal, ok := err.(*httpfield.MediaTypeSyntaxError)
+	if !ok || string(refusal.Reason) != want.reason || refusal.Index != want.index {
+		return fmt.Errorf("under RefuseParameters refused with %v, want %s at %d", err, want.reason, want.index)
+	}
+	return nil
+}
+
+// compare asks the library and the second reading the same text, with no option and under
+// RefuseParameters, and says where they part.
 func compare(text string) error {
+	if err := compareRefusing(text); err != nil {
+		return err
+	}
 	want := second(text)
 	// The grammar does not know a name that repeats, which the contract adds and judges before what
 	// follows it, so the grammar of a text refused for it says nothing.
@@ -263,6 +307,9 @@ func TestEveryShortTextAgainstASecondReading(t *testing.T) {
 		texts = func(text string, left int) {
 			n++
 			reasons[second(text).reason]++
+			if r := secondUnder(text, true).reason; r == "PARAMETER" {
+				reasons[r]++
+			}
 			if err := compare(text); err != nil {
 				t.Fatalf("%q: %v", text, err)
 			}
@@ -361,7 +408,8 @@ func TestEveryByteAgainstASecondReading(t *testing.T) {
 	}
 }
 
-// A second reading of the options: the length, then the media type's parameters, type and suffix.
+// A second reading of the options: the length, then the syntax, a parameter under RefuseParameters
+// among it, then the media type's type and suffix.
 func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	names := []string{"text", "Text", "application", "json", "JSON", "xml", "a", "x-y"}
@@ -378,7 +426,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		}
 		if r.IntN(3) == 0 {
 			noParams = r.IntN(2) == 0
-			o.AllowParameters = new(!noParams)
+			o.RefuseParameters = noParams
 		}
 		var types, suffixes []string
 		if r.IntN(3) == 0 {
@@ -404,7 +452,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		if r.IntN(2) == 0 {
 			text = pickText(r, names)
 		}
-		want := second(text)
+		want := secondUnder(text, noParams)
 		var wantConstraint string
 		switch {
 		case int64(points(text)) < minLength:
@@ -412,7 +460,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		case int64(points(text)) > maxLength:
 			wantConstraint = "MaxLength"
 		case want.reason == "":
-			wantConstraint = secondConstraint(want, noParams, types, suffixes)
+			wantConstraint = secondConstraint(want, types, suffixes)
 		}
 		got, err := parser.Parse(text)
 		switch {
@@ -469,13 +517,11 @@ func pickText(r *rand.Rand, names []string) string {
 }
 
 // secondConstraint is the first option that a media type breaks, in the contract's order.
-func secondConstraint(m reading, noParams bool, types, suffixes []string) string {
+func secondConstraint(m reading, types, suffixes []string) string {
 	has := func(list []string, name string) bool {
 		return slices.ContainsFunc(list, func(s string) bool { return strings.ToLower(s) == strings.ToLower(name) })
 	}
 	switch {
-	case noParams && len(m.parameters) > 0:
-		return "AllowParameters"
 	case types != nil && !has(types, m.typ):
 		return "Types"
 	case suffixes != nil:

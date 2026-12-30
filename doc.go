@@ -6,9 +6,10 @@
 // case, parameters in the order of their names, and a canonical text that [MediaType.String]
 // returns, which is a key of a map. It writes a media type as that text, and a text as it is.
 // [StandardMediaType] is the format of no option, and [NewMediaTypeFormat] makes one of options: a
-// length, whether parameters are allowed, and the types and suffixes that are. A text that is no
-// media type is refused with a [*MediaTypeSyntaxError], which says why and where. A media type that
-// an option refuses, and a text of a length that it refuses, are refused with a
+// length, whether parameters are refused, and the types and suffixes that are admitted. A text
+// that is no media type, a media type with a parameter under RefuseParameters among them, is
+// refused with a [*MediaTypeSyntaxError], which says why and where. A media type that Types or
+// Suffixes refuses, and a text of a length that it refuses, are refused with a
 // [*MediaTypeConstraintError], which names the option. A [MediaTypeReadRefusal] or a
 // [MediaTypeWriteRefusal] of the caller's makes its own error in their place.
 //

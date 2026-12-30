@@ -16,7 +16,7 @@ import (
 )
 
 // The commit of the hub the figures are of, which scripts/fetch-references.sh fetches.
-const httpHubPin = "b81f1a3eb38ead9aeca222514820086dd2bed141"
+const httpHubPin = "9faa4a56a8ad4b4dfd45d64244f2903d5070b532"
 
 func httpIsInt(v any) bool  { _, ok := v.(int64); return ok }
 func httpIsBool(v any) bool { _, ok := v.(bool); return ok }
@@ -117,7 +117,7 @@ func httpReasons(indexed bool, names ...string) map[string]bool {
 
 var (
 	httpLengths       = map[string]Shape{"min_length": httpIsInt, "max_length": httpIsInt}
-	httpMediaReasons  = httpReasons(true, "MEDIA_RANGE", "TYPE_LENGTH", "TYPE_CHARACTER", "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER", "TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR", "QUOTED_CHARACTER", "NO_VALUE", "DUPLICATE_PARAMETER")
+	httpMediaReasons  = httpReasons(true, "MEDIA_RANGE", "TYPE_LENGTH", "TYPE_CHARACTER", "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER", "TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR", "QUOTED_CHARACTER", "NO_VALUE", "DUPLICATE_PARAMETER")
 	httpAcceptReasons = httpReasons(true, "NO_SLASH", "TYPE_LENGTH", "TYPE_CHARACTER", "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER", "TRAILING_WHITESPACE", "SEPARATOR", "PARAMETER_NAME", "UNCLOSED_QUOTE", "QUOTED_PAIR", "QUOTED_CHARACTER", "NO_VALUE", "DUPLICATE_PARAMETER", "WEIGHT")
 )
 
@@ -127,10 +127,10 @@ func httpMediaListing() Listing {
 		r[k] = v
 	}
 	return Listing{
-		Options: map[string]Shape{"min_length": httpIsInt, "max_length": httpIsInt, "allow_parameters": httpIsBool,
+		Options: map[string]Shape{"min_length": httpIsInt, "max_length": httpIsInt, "refuse_parameters": httpIsBool,
 			"types": httpIsNames, "suffixes": httpIsNames},
 		Reasons:         r,
-		Constraints:     []string{"min_length", "max_length", "allow_parameters", "types", "suffixes"},
+		Constraints:     []string{"min_length", "max_length", "types", "suffixes"},
 		Value:           httpMediaTypeShape,
 		Defaults:        []string{"max_length"},
 		Writes:          true,
@@ -708,8 +708,8 @@ func httpIntOption(options map[string]any, name string) *int64 {
 func httpMediaOptions(options map[string]any, callers *Callers) (any, error) {
 	o := httpfield.MediaTypeOptions{MinLength: httpIntOption(options, "min_length"), MaxLength: httpIntOption(options, "max_length"),
 		Types: httpNames(options, "types"), Suffixes: httpNames(options, "suffixes")}
-	if b, ok := options["allow_parameters"].(bool); ok {
-		o.AllowParameters = &b
+	if b, ok := options["refuse_parameters"].(bool); ok {
+		o.RefuseParameters = b
 	}
 	if callers != nil {
 		if r, ok := callers.Read.(httpfield.MediaTypeReadRefusal); ok {
@@ -1044,7 +1044,7 @@ func httpUnasked(format string) map[string]string {
 	const accessor = "an accessor of an option, which the format the case's options make holds; TestTheAccessorsAnswerWhatHolds"
 	switch format {
 	case "media-type":
-		return map[string]string{"MinLength": accessor, "MaxLength": accessor, "AllowParameters": accessor,
+		return map[string]string{"MinLength": accessor, "MaxLength": accessor, "RefuseParameters": accessor,
 			"Types": accessor, "Suffixes": accessor}
 	case "media-range", "accept", "accept-text":
 		return map[string]string{"MinLength": accessor, "MaxLength": accessor}
@@ -1181,25 +1181,25 @@ func httpAcceptMembers() map[string][]string {
 
 // The figures at the pin: the cases judged, those each declaration skips, and each entry point's
 // times.
-var httpCounts = Counts{Run: 18040, Skipped: map[string]int{capLone: 385}, Asked: httpAskedOf(httpAsked)}
+var httpCounts = Counts{Run: 18074, Skipped: map[string]int{capLone: 385}, Asked: httpAskedOf(httpAsked)}
 
 // httpAsked is each name the run asks and its times, a line each, the figure first: a table that
 // every version of gofmt leaves as it is.
 const httpAsked = `
 191984 Accept.Ranges
 6280 Accept.String
-12330 Append(into a full slice)
-354 Append(into a full slice) again
-12330 Append(into room)
-354 Append(into room) again
+12385 Append(into a full slice)
+330 Append(into a full slice) again
+12385 Append(into room)
+330 Append(into room) again
 1225 AppendMediaRange(into a full slice)
 1225 AppendMediaRange(into room)
-5357 AppendParts(into a full slice)
-354 AppendParts(into a full slice) again
-5357 AppendParts(into room)
-354 AppendParts(into room) again
-35381 AppendString(into a full slice)
-35381 AppendString(into room)
+5412 AppendParts(into a full slice)
+330 AppendParts(into a full slice) again
+5412 AppendParts(into room)
+330 AppendParts(into room) again
+35494 AppendString(into a full slice)
+35494 AppendString(into room)
 365 AppendTokenOrQuotedString
 378 IsOWSChar
 378 IsTchar
@@ -1211,14 +1211,14 @@ const httpAsked = `
 322522 MediaRange.Subtype
 322522 MediaRange.Type
 322522 MediaRange.Weight
-1133 MediaType.MarshalText
-795 MediaType.Parameter
-126648 MediaType.Parameters
-1133 MediaType.String
-126648 MediaType.Subtype
-126648 MediaType.Suffix
-126648 MediaType.Type
-2254 MediaType.UnmarshalText
+1149 MediaType.MarshalText
+805 MediaType.Parameter
+128212 MediaType.Parameters
+1149 MediaType.String
+128212 MediaType.Subtype
+128212 MediaType.Suffix
+128212 MediaType.Type
+2265 MediaType.UnmarshalText
 16 NewAcceptFormat
 16 NewAcceptFormat with the reader's read refusal alone
 16 NewAcceptFormat with the reader's refusals
@@ -1229,12 +1229,12 @@ const httpAsked = `
 43 NewMediaTypeFormat with the reader's write refusal alone
 518 OWSEnd
 518 OWSStart
-36565 Parse(a string)
-36565 ParseBytes(among octets of no UTF-8)
-36565 ParseBytes(among what it reads)
-36565 ParseBytes(cut at its end)
-36565 ParseBytes(whole)
-36565 ParseBytes(with room past it)
+36678 Parse(a string)
+36678 ParseBytes(among octets of no UTF-8)
+36678 ParseBytes(among what it reads)
+36678 ParseBytes(cut at its end)
+36678 ParseBytes(whole)
+36678 ParseBytes(with room past it)
 1011 ParseFieldValue(a string)
 1011 ParseFieldValueBytes(among octets of no UTF-8)
 1011 ParseFieldValueBytes(among what it reads)
@@ -1253,15 +1253,15 @@ const httpAsked = `
 3300 ParseMediaRangeRange(among characters past U+FFFF)
 3300 ParseMediaRangeRange(among no UTF-8)
 3300 ParseMediaRangeRange(among what it reads)
-10977 ParseMediaTypeValue(a string)
-10977 ParseMediaTypeValueBytes(among octets of no UTF-8)
-10977 ParseMediaTypeValueBytes(among what it reads)
-10977 ParseMediaTypeValueBytes(cut at its end)
-10977 ParseMediaTypeValueBytes(whole)
-10977 ParseMediaTypeValueBytes(with room past it)
-10977 ParseMediaTypeValueRange(among characters past U+FFFF)
-10977 ParseMediaTypeValueRange(among no UTF-8)
-10977 ParseMediaTypeValueRange(among what it reads)
+11090 ParseMediaTypeValue(a string)
+11090 ParseMediaTypeValueBytes(among octets of no UTF-8)
+11090 ParseMediaTypeValueBytes(among what it reads)
+11090 ParseMediaTypeValueBytes(cut at its end)
+11090 ParseMediaTypeValueBytes(whole)
+11090 ParseMediaTypeValueBytes(with room past it)
+11090 ParseMediaTypeValueRange(among characters past U+FFFF)
+11090 ParseMediaTypeValueRange(among no UTF-8)
+11090 ParseMediaTypeValueRange(among what it reads)
 1200 ParseQuotedString(a string)
 1200 ParseQuotedStringBytes(among octets of no UTF-8)
 1200 ParseQuotedStringBytes(among what it reads)
@@ -1271,26 +1271,26 @@ const httpAsked = `
 1200 ParseQuotedStringRange(among characters past U+FFFF)
 1200 ParseQuotedStringRange(among no UTF-8)
 1200 ParseQuotedStringRange(among what it reads)
-36565 ParseRange(among characters past U+FFFF)
-36565 ParseRange(among no UTF-8)
-36565 ParseRange(among what it reads)
-36565 ParseString(a string)
-36565 ParseStringBytes(among octets of no UTF-8)
-36565 ParseStringBytes(among what it reads)
-36565 ParseStringBytes(cut at its end)
-36565 ParseStringBytes(whole)
-36565 ParseStringBytes(with room past it)
-36565 ParseStringRange(among characters past U+FFFF)
-36565 ParseStringRange(among no UTF-8)
-36565 ParseStringRange(among what it reads)
+36678 ParseRange(among characters past U+FFFF)
+36678 ParseRange(among no UTF-8)
+36678 ParseRange(among what it reads)
+36678 ParseString(a string)
+36678 ParseStringBytes(among octets of no UTF-8)
+36678 ParseStringBytes(among what it reads)
+36678 ParseStringBytes(cut at its end)
+36678 ParseStringBytes(whole)
+36678 ParseStringBytes(with room past it)
+36678 ParseStringRange(among characters past U+FFFF)
+36678 ParseStringRange(among no UTF-8)
+36678 ParseStringRange(among what it reads)
 518 TokenEnd
 518 TokenStart
-36565 TryParse(a string)
-36565 TryParseBytes(among octets of no UTF-8)
-36565 TryParseBytes(among what it reads)
-36565 TryParseBytes(cut at its end)
-36565 TryParseBytes(whole)
-36565 TryParseBytes(with room past it)
+36678 TryParse(a string)
+36678 TryParseBytes(among octets of no UTF-8)
+36678 TryParseBytes(among what it reads)
+36678 TryParseBytes(cut at its end)
+36678 TryParseBytes(whole)
+36678 TryParseBytes(with room past it)
 1011 TryParseFieldValue(a string)
 1011 TryParseFieldValueBytes(among octets of no UTF-8)
 1011 TryParseFieldValueBytes(among what it reads)
@@ -1309,15 +1309,15 @@ const httpAsked = `
 3300 TryParseMediaRangeRange(among characters past U+FFFF)
 3300 TryParseMediaRangeRange(among no UTF-8)
 3300 TryParseMediaRangeRange(among what it reads)
-10977 TryParseMediaTypeValue(a string)
-10977 TryParseMediaTypeValueBytes(among octets of no UTF-8)
-10977 TryParseMediaTypeValueBytes(among what it reads)
-10977 TryParseMediaTypeValueBytes(cut at its end)
-10977 TryParseMediaTypeValueBytes(whole)
-10977 TryParseMediaTypeValueBytes(with room past it)
-10977 TryParseMediaTypeValueRange(among characters past U+FFFF)
-10977 TryParseMediaTypeValueRange(among no UTF-8)
-10977 TryParseMediaTypeValueRange(among what it reads)
+11090 TryParseMediaTypeValue(a string)
+11090 TryParseMediaTypeValueBytes(among octets of no UTF-8)
+11090 TryParseMediaTypeValueBytes(among what it reads)
+11090 TryParseMediaTypeValueBytes(cut at its end)
+11090 TryParseMediaTypeValueBytes(whole)
+11090 TryParseMediaTypeValueBytes(with room past it)
+11090 TryParseMediaTypeValueRange(among characters past U+FFFF)
+11090 TryParseMediaTypeValueRange(among no UTF-8)
+11090 TryParseMediaTypeValueRange(among what it reads)
 1200 TryParseQuotedString(a string)
 1200 TryParseQuotedStringBytes(among octets of no UTF-8)
 1200 TryParseQuotedStringBytes(among what it reads)
@@ -1327,24 +1327,24 @@ const httpAsked = `
 1200 TryParseQuotedStringRange(among characters past U+FFFF)
 1200 TryParseQuotedStringRange(among no UTF-8)
 1200 TryParseQuotedStringRange(among what it reads)
-36565 TryParseRange(among characters past U+FFFF)
-36565 TryParseRange(among no UTF-8)
-36565 TryParseRange(among what it reads)
-36565 TryParseString(a string)
-36565 TryParseStringBytes(among octets of no UTF-8)
-36565 TryParseStringBytes(among what it reads)
-36565 TryParseStringBytes(cut at its end)
-36565 TryParseStringBytes(whole)
-36565 TryParseStringBytes(with room past it)
-36565 TryParseStringRange(among characters past U+FFFF)
-36565 TryParseStringRange(among no UTF-8)
-36565 TryParseStringRange(among what it reads)
-36565 Valid(a string)
-36565 ValidBytes(among octets of no UTF-8)
-36565 ValidBytes(among what it reads)
-36565 ValidBytes(cut at its end)
-36565 ValidBytes(whole)
-36565 ValidBytes(with room past it)
+36678 TryParseRange(among characters past U+FFFF)
+36678 TryParseRange(among no UTF-8)
+36678 TryParseRange(among what it reads)
+36678 TryParseString(a string)
+36678 TryParseStringBytes(among octets of no UTF-8)
+36678 TryParseStringBytes(among what it reads)
+36678 TryParseStringBytes(cut at its end)
+36678 TryParseStringBytes(whole)
+36678 TryParseStringBytes(with room past it)
+36678 TryParseStringRange(among characters past U+FFFF)
+36678 TryParseStringRange(among no UTF-8)
+36678 TryParseStringRange(among what it reads)
+36678 Valid(a string)
+36678 ValidBytes(among octets of no UTF-8)
+36678 ValidBytes(among what it reads)
+36678 ValidBytes(cut at its end)
+36678 ValidBytes(whole)
+36678 ValidBytes(with room past it)
 648 ValidFieldName(a string)
 648 ValidFieldNameBytes(among octets of no UTF-8)
 648 ValidFieldNameBytes(among what it reads)
@@ -1382,9 +1382,9 @@ const httpAsked = `
 1200 ValidQuotedStringRange(among characters past U+FFFF)
 1200 ValidQuotedStringRange(among no UTF-8)
 1200 ValidQuotedStringRange(among what it reads)
-36565 ValidRange(among characters past U+FFFF)
-36565 ValidRange(among no UTF-8)
-36565 ValidRange(among what it reads)
+36678 ValidRange(among characters past U+FFFF)
+36678 ValidRange(among no UTF-8)
+36678 ValidRange(among what it reads)
 648 ValidToken(a string)
 648 ValidTokenBytes(among octets of no UTF-8)
 648 ValidTokenBytes(among what it reads)
@@ -1394,27 +1394,27 @@ const httpAsked = `
 648 ValidTokenRange(among characters past U+FFFF)
 648 ValidTokenRange(among no UTF-8)
 648 ValidTokenRange(among what it reads)
-12330 Writable
-354 Writable again
+12385 Writable
+330 Writable again
 1225 WritableMediaRange
-5357 WritableParts
-354 WritableParts again
-35381 WritableString
+5412 WritableParts
+330 WritableParts again
+35494 WritableString
 336231 by NewAcceptFormat
 25470 by NewAcceptFormat with the reader's read refusal alone
 336231 by NewAcceptFormat with the reader's refusals
 310761 by NewAcceptFormat with the reader's write refusal alone
-193995 by NewMediaTypeFormat
-16839 by NewMediaTypeFormat with the reader's read refusal alone
-193995 by NewMediaTypeFormat with the reader's refusals
-177156 by NewMediaTypeFormat with the reader's write refusal alone
+196287 by NewMediaTypeFormat
+16989 by NewMediaTypeFormat with the reader's read refusal alone
+196287 by NewMediaTypeFormat with the reader's refusals
+179298 by NewMediaTypeFormat with the reader's write refusal alone
 333225 by StandardAccept
-173211 by StandardMediaType
+173979 by StandardMediaType
 72341 by the package
 6 held by no write: a value no text within the upper bound of 8,192 code points reads to, which the port's types hold only as a read makes them
 262 httpWeight
-118 read again
-3077 read back
+110 read again
+3093 read back
 `
 
 func httpAskedOf(table string) map[string]int {

@@ -130,15 +130,15 @@ func TestALengthRefusalCountsTheWholeText(t *testing.T) {
 	}
 
 	// A constraint that is no length holds no count and no bound.
-	typed, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"text"}, AllowParameters: new(false)})
+	typed, err := httpfield.NewMediaTypeFormat(httpfield.MediaTypeOptions{Types: []string{"text"}, Suffixes: []string{"html"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, err := range map[string]error{
-		"Parse, Types":           errOf(typed.Parse("image/png")),
-		"Parse, AllowParameters": errOf(typed.Parse("text/html;a=b")),
-		"Append, Types":          errOf(typed.Append(nil, mustParse(t, "image/png"))),
-		"AppendString, Types":    errOf(typed.AppendString(nil, "image/png")),
+		"Parse, Types":        errOf(typed.Parse("image/png")),
+		"Parse, Suffixes":     errOf(typed.Parse("text/plain;a=b")),
+		"Append, Types":       errOf(typed.Append(nil, mustParse(t, "image/png"))),
+		"AppendString, Types": errOf(typed.AppendString(nil, "image/png")),
 	} {
 		if got := mediaOf(err); got.count != -1 || got.bound != -1 {
 			t.Errorf("%s: %+v, want a Count and a Bound of -1", name, got)
