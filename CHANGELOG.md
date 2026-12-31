@@ -3,7 +3,7 @@
 What each version of `ltr8.io/http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parser becomes a format, which reads and writes a media type under one set of options, for
 ltr8-io/ltr8-io-standards#99, by the family's rule of a format. Against 1.0.0 it removes released
@@ -61,27 +61,6 @@ What it gains:
   text written, and `Length` no text. A nil one is the library's errors. A refusal that answers a
   nil error panics.
 
-What it must change:
-
-- Each removed call becomes a call on a format, and the README's table, From 1.0.0, gives the one
-  for each. `new(8192)` of an option becomes `new(int64(8192))`. The format beside an error of
-  `NewMediaTypeFormat` is nil, where the `MediaTypeParser` beside one was the zero one, which read
-  as no option does.
-- `Violation` has no successor of its own: `f.Writable(m)` answers whether the options admit a media
-  type, and the `*MediaTypeConstraintError` of `f.Append(nil, m)` names the option it breaks.
-- `MediaTypeConstraintError.Bound` is an `int64`, and was an `int`.
-- `MediaTypeConstraintError` has `Count`, an `int64` before `Bound`: the code points of the text a
-  length refusal judged, of a read the text or the range read and of a write the text it would have
-  written, and -1 where the constraint is no length. The error counts the text whole once it is
-  refused, so a refused read or write that answers the library's error reads a text whose octets
-  alone settled the refusal; `Valid`, the quiet reads and the checks read it no further than the
-  judgement needs. A composite literal of the error by position no longer compiles.
-
-No answer of a read of a media type changed: every text is read or refused as 1.0.0 read or
-refused it, for the same reason at the same index. `MarshalText`, `String` and `UnmarshalText`
-answer as at 1.0.0: `MarshalText` is the value's own text, held to no length, and `UnmarshalText`
-reads as `StandardMediaType` does.
-
 What it gains besides, as the hub's `docs/surface.md` and its suite state them, at
 ltr8-io/ltr8-http@adb5e5b (ltr8-io/ltr8-http#52, ltr8-io/ltr8-http#53):
 
@@ -109,8 +88,26 @@ ltr8-io/ltr8-http@adb5e5b (ltr8-io/ltr8-http#52, ltr8-io/ltr8-http#53):
 - A media type answers as it did: it refuses a media range with `MEDIA_RANGE`, and a parameter named
   `q` is its parameter like any other.
 
-The tests ask the suite through the reader of version 3 of the case format, pinned at
-ltr8-io/ltr8-http at `9faa4a5`, which states `refuse_parameters` in place of `allow_parameters`.
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table, From 1.0.0, gives the one
+  for each. `new(8192)` of an option becomes `new(int64(8192))`. The format beside an error of
+  `NewMediaTypeFormat` is nil, where the `MediaTypeParser` beside one was the zero one, which read
+  as no option does.
+- `Violation` has no successor of its own: `f.Writable(m)` answers whether the options admit a media
+  type, and the `*MediaTypeConstraintError` of `f.Append(nil, m)` names the option it breaks.
+- `MediaTypeConstraintError.Bound` is an `int64`, and was an `int`.
+- `MediaTypeConstraintError` has `Count`, an `int64` before `Bound`: the code points of the text a
+  length refusal judged, of a read the text or the range read and of a write the text it would have
+  written, and -1 where the constraint is no length. The error counts the text whole once it is
+  refused, so a refused read or write that answers the library's error reads a text whose octets
+  alone settled the refusal; `Valid`, the quiet reads and the checks read it no further than the
+  judgement needs. A composite literal of the error by position no longer compiles.
+
+No answer of a read of a media type changed: every text is read or refused as 1.0.0 read or
+refused it, for the same reason at the same index. `MarshalText`, `String` and `UnmarshalText`
+answer as at 1.0.0: `MarshalText` is the value's own text, held to no length, and `UnmarshalText`
+reads as `StandardMediaType` does.
 
 ## 1.0.0 - 2026-12-17
 

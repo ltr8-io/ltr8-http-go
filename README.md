@@ -20,7 +20,7 @@ It is the Go port of the ltr8-http project, one library in several languages, wh
 is published at https://ltr8.io.
 
 ```
-go get ltr8.io/http@v1.0.0
+go get ltr8.io/http@v1.1.0
 ```
 
 ## Use
